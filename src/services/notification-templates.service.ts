@@ -1,6 +1,19 @@
 import { http } from "@/lib/api/client";
 import { unwrapData } from "@/lib/api/envelope";
 import type {
+  NotificationTemplateApproval,
+  NotificationTemplateApprovalEnvelope,
+  NotificationTemplateAuditEnvelope,
+  NotificationTemplateAuditListResponse,
+  NotificationTemplateComparisonEnvelope,
+  NotificationTemplatePreviewEnvelope,
+  NotificationTemplatePreviewResponse,
+  NotificationTemplateValidationEnvelope,
+  NotificationTemplateValidationResponse,
+  NotificationTemplateVersionComparisonResponse,
+  NotificationTemplateVersionEnvelope,
+  PreviewNotificationTemplateRequest,
+  ValidateNotificationTemplateRequest,
   CreateNotificationTemplateRequest,
   NotificationTemplateChannel,
   NotificationTemplateHistoryEnvelope,
@@ -46,7 +59,7 @@ export const notificationTemplatesService = {
   get: async (templateCode: string, channel: string, signal?: AbortSignal) =>
     unwrapData<NotificationTemplateSummaryResponse>(await http.get<NotificationTemplateSummaryEnvelope>(templatePath(templateCode, channel), { signal })),
 
-  /** All versions, newest first. There is no single-version GET. */
+  /** All versions, newest first. */
   versions: async (templateCode: string, channel: string, signal?: AbortSignal) =>
     unwrapData<NotificationTemplateVersionResponse[]>(await http.get<NotificationTemplateHistoryEnvelope>(`${templatePath(templateCode, channel)}/versions`, { signal })),
 
@@ -74,5 +87,43 @@ export const notificationTemplatesService = {
   retire: async (templateCode: string, channel: string, versionId: string, expectedVersion: number) =>
     unwrapData<NotificationTemplateVersionTransition>(
       await http.post<NotificationTemplateTransitionEnvelope>(`${templatePath(templateCode, channel)}/versions/${seg(versionId)}/retire`, { expectedVersion }),
+    ),
+
+  /** One exact version (content, parameters with sensitivity, approval/revocation fields). */
+  version: async (templateCode: string, channel: string, versionId: string, signal?: AbortSignal) =>
+    unwrapData<NotificationTemplateVersionResponse>(await http.get<NotificationTemplateVersionEnvelope>(`${templatePath(templateCode, channel)}/versions/${seg(versionId)}`, { signal })),
+
+  /** Checks unsaved content; never saves. isActivationReady is always false here. */
+  validate: async (body: ValidateNotificationTemplateRequest, signal?: AbortSignal) =>
+    unwrapData<NotificationTemplateValidationResponse>(await http.post<NotificationTemplateValidationEnvelope>(`${BASE}/validate`, body, { signal })),
+
+  /** Renders with synthetic values only; never sends email. Show renderedBodyHtml in a sandboxed iframe only. */
+  preview: async (templateCode: string, channel: string, body: PreviewNotificationTemplateRequest, signal?: AbortSignal) =>
+    unwrapData<NotificationTemplatePreviewResponse>(await http.post<NotificationTemplatePreviewEnvelope>(`${templatePath(templateCode, channel)}/preview`, body, { signal })),
+
+  compare: async (templateCode: string, channel: string, leftVersionId: string, rightVersionId: string, signal?: AbortSignal) =>
+    unwrapData<NotificationTemplateVersionComparisonResponse>(
+      await http.get<NotificationTemplateComparisonEnvelope>(`${templatePath(templateCode, channel)}/versions/compare`, { signal, query: { leftVersionId, rightVersionId } }),
+    ),
+
+  audit: async (templateCode: string, channel: string, page = 1, pageSize = 20, signal?: AbortSignal) =>
+    unwrapData<NotificationTemplateAuditListResponse>(await http.get<NotificationTemplateAuditEnvelope>(`${templatePath(templateCode, channel)}/audit`, { signal, query: { page, pageSize } })),
+
+  /** Maker-checker: the draft's author cannot approve it (409 APPROVAL_MAKER_CHECKER_VIOLATION). */
+  approve: async (templateCode: string, channel: string, versionId: string, expectedVersion: number) =>
+    unwrapData<NotificationTemplateApproval>(
+      await http.post<NotificationTemplateApprovalEnvelope>(`${templatePath(templateCode, channel)}/versions/${seg(versionId)}/approve`, { expectedVersion }),
+    ),
+
+  /** Any status except REVOKED → REVOKED. Permanent: a revoked version can't be restored or retried. */
+  revoke: async (templateCode: string, channel: string, versionId: string, expectedVersion: number, reason: string) =>
+    unwrapData<NotificationTemplateVersionTransition>(
+      await http.post<NotificationTemplateTransitionEnvelope>(`${templatePath(templateCode, channel)}/versions/${seg(versionId)}/revoke`, { expectedVersion, reason }),
+    ),
+
+  /** Copies an ACTIVE or RETIRED version into a new DRAFT (fails if a draft exists). */
+  restore: async (templateCode: string, channel: string, sourceVersionId: string) =>
+    unwrapData<NotificationTemplateVersionTransition>(
+      await http.post<NotificationTemplateTransitionEnvelope>(`${templatePath(templateCode, channel)}/versions/restore`, { sourceVersionId }),
     ),
 };

@@ -125,6 +125,19 @@ Optimistic concurrency: `concurrencyVersion` from the versions list is the value
 
 ---
 
+### EMAIL-08 governance endpoints (backend `bf03ea7`, handoff `docs/email-templates/EMAIL_07_ADMIN_API_AND_FRONTEND_HANDOFF.md`)
+Contracts: `Contracts/NotificationTemplates/Requests.cs`, `Responses.cs`; TS: `src/api/types/notification-templates.ts`.
+- `GET .../{code}/{channel}/versions/{versionId}` — `.view`. One version incl. `sourceFingerprint`, `approved*`, `revoked*`, parameter `sensitivity` / `allowedContexts` (comma string).
+- `POST /validate` — `.view`. Body `ValidateNotificationTemplateRequest`; returns `NotificationTemplateValidationResponse` (`issues[]` with `blocksSave/blocksPreview/blocksActivation`). Never saves.
+- `POST .../{code}/{channel}/preview` — `.view`. Body `{ versionId, viewport }`; synthetic values only, never sends. `renderedBodyHtml` is shown ONLY in `<iframe sandbox="" srcdoc>` with the CSP meta injected (`previewSrcDoc`).
+- `GET .../versions/compare?leftVersionId&rightVersionId` — `.view`. Structured diff; `hasSecurityRelevantChanges`.
+- `GET .../audit?page&pageSize` — `.view`. Paginated audit entries.
+- `POST .../versions/{id}/approve` — `.approve`. `{ expectedVersion }`; maker-checker (author can't approve: 409 `APPROVAL_MAKER_CHECKER_VIOLATION`). Approval is bound to `approvedRevision == concurrencyVersion`.
+- `POST .../versions/{id}/revoke` — `.revoke`. `{ expectedVersion, reason }` (reason required). Any status except REVOKED. Permanent.
+- `POST .../versions/restore` — `.create`. `{ sourceVersionId }`; ACTIVE/RETIRED only; 409 if a draft exists or source revoked.
+- Activate now also returns 403 `TEMPLATE_ACTIVATION_DISABLED` (server flag off by default) and 409 readiness blockers.
+- Not integrated: `POST .../test-email` (`.test-email`, disabled by default) and `POST /import` (`.import`, operational import needing owner approval).
+
 ## C. Search & Discovery — `/api/v1/search/*`
 
 Program: `search-discovery/src/Emcore.SearchDiscovery.Api/Program.cs` (`SP`). Contracts: `.../Contracts/Search/SearchListingsContracts.cs` (`SC`), `SearchSuggestionsContracts.cs` (`SSC`). Validators: `.../Application/Search/SearchListingsRequestValidator.cs` (`SV`), `SearchSuggestionsRequestValidator.cs` (`SSV`).

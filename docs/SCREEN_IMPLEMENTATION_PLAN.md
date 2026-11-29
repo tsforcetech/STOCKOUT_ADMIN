@@ -18,7 +18,7 @@ Legend — **Backend**: ✅ endpoints exist · ⚠️ exist with known defects (
 | `/catalog/templates` | Inspection templates | Categories → Templates tab | ⚠️ list returns empty items | inspections.templates.manage | Detail fetched for items |
 | `/sellers` | Sellers & KYC | Sellers 444:15548 | ⚠️ list returns partial fields | sellers.* | Approve/reject KYC, suspend; no unsuspend API |
 | `/inspections` (+ `/:id`) | Inspection queue & workspace | Inspections 543:12904 | ⚠️ responses not persisted | inspections.* | Assign, start, checklist, evidence upload, complete, cancel, re-inspection |
-| `/notifications` | Notification templates | Notifications (Growth) | ✅ | notification-templates.* | Versioned drafts, activate, retire |
+| `/notifications` | Notification templates | Notifications (Growth) | ✅ | notification-templates.* | Versioned drafts, server check, sandboxed preview, approve (maker-checker), activate, retire, revoke, restore, compare, history |
 | `/team/users` (+ `/:id`) | Platform users | Team & Access 722:33694 | ⚠️ role codes empty in list | platform-users.* | Enable/disable, replace roles, account status |
 | `/team/invitations` | Invitations | Team & Access | ✅ | platform-users.view/invite/update | Single + batch (≤100), resend, revoke |
 | `/team/roles` (+ `/:id`) | Roles & permission matrix | Team & Access | ✅ | roles.* | System roles protected |

@@ -865,6 +865,11 @@ export const PERMISSIONS = {
   NOTIFICATION_TEMPLATES_UPDATE: 'notification-templates.update',
   NOTIFICATION_TEMPLATES_ACTIVATE: 'notification-templates.activate',
   NOTIFICATION_TEMPLATES_DEACTIVATE: 'notification-templates.deactivate',
+  // 051_NotificationTemplateCapabilitySeparation.sql (not granted to any role automatically)
+  NOTIFICATION_TEMPLATES_APPROVE: 'notification-templates.approve',
+  NOTIFICATION_TEMPLATES_REVOKE: 'notification-templates.revoke',
+  NOTIFICATION_TEMPLATES_IMPORT: 'notification-templates.import',
+  NOTIFICATION_TEMPLATES_TEST_EMAIL: 'notification-templates.test-email',
 
   // Search administration (028_Stage6F_SearchAdminPermissions.sql) — no admin-console screen uses it yet
   CATALOG_SEARCH_ADMIN: 'catalog:search:admin',

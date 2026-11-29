@@ -12,7 +12,9 @@ import { useApiMutation } from "@/hooks/use-api-mutation";
 import { humanize } from "@/lib/utils/format";
 import { notificationTemplatesService } from "@/services/notification-templates.service";
 import type { NotificationTemplateChannel, NotificationTemplateDataType, NotificationTemplateParameterDto, NotificationTemplatePurpose, NotificationTemplateVersionResponse } from "@/api/types/notification-templates";
+import type { NotificationTemplateValidationResponse } from "@/api/types/notification-templates";
 import { templateKeys } from "./queries";
+import { ValidationIssues } from "./template-governance";
 import { CHANNEL_LABEL, CHANNEL_RULES, CHANNELS, channelContentIssues, DATA_TYPES, PARAM_NAME_RE, placeholderIssue, PURPOSES, templateErrorCode, templateErrorMessage, usedPlaceholders, type ContentField } from "./template-rules";
 
 const paramSchema = z.object({
@@ -86,16 +88,44 @@ export function TemplateFormDialog({ target, onOpenChange, onCreated }: { target
     }
   }, [target, form]);
 
+  /** Sensitivity / allowed contexts aren't edited here; keep what the saved draft has so a save never downgrades them. */
+  const keptSecurity = React.useMemo(() => {
+    const m = new Map<string, { sensitivity: string | null; allowedContexts: string[] | null }>();
+    if (target?.mode === "edit")
+      for (const p of target.version.parameters)
+        m.set(p.name.toLowerCase(), { sensitivity: p.sensitivity ?? null, allowedContexts: p.allowedContexts ? p.allowedContexts.split(",").map((t) => t.trim()).filter(Boolean) : null });
+    return m;
+  }, [target]);
+
+  const toPayload = (v: Values) => {
+    const parameters: NotificationTemplateParameterDto[] = v.parameters.map((p, i) => {
+      const kept = keptSecurity.get(p.name.trim().toLowerCase());
+      return { name: p.name.trim(), dataType: p.dataType, isRequired: p.isRequired, description: p.description.trim() || null, displayOrder: i, ...(kept?.sensitivity ? { sensitivity: kept.sensitivity, allowedContexts: kept.allowedContexts } : {}) };
+    });
+    const forbidden = CHANNEL_RULES[v.channel].forbidden;
+    const content = {
+      subject: forbidden.includes("subject") ? null : nullIfBlank(v.subject),
+      title: forbidden.includes("title") ? null : nullIfBlank(v.title),
+      bodyText: nullIfBlank(v.bodyText),
+      bodyHtml: forbidden.includes("bodyHtml") ? null : nullIfBlank(v.bodyHtml),
+    };
+    return { parameters, content };
+  };
+
+  const [check, setCheck] = React.useState<NotificationTemplateValidationResponse | null>(null);
+  React.useEffect(() => setCheck(null), [target]);
+  const validate = useApiMutation({
+    mutationFn: (v: Values) => {
+      const { parameters, content } = toPayload(v);
+      return notificationTemplatesService.validate({ templateCode: (target?.mode === "edit" ? target.templateCode : v.templateCode.trim()) || null, channel: v.channel, purpose: v.purpose, ...content, parameters });
+    },
+    toastOnError: true,
+    onSuccess: (d) => setCheck(d),
+  });
+
   const save = useApiMutation({
     mutationFn: async (v: Values) => {
-      const parameters: NotificationTemplateParameterDto[] = v.parameters.map((p, i) => ({ name: p.name.trim(), dataType: p.dataType, isRequired: p.isRequired, description: p.description.trim() || null, displayOrder: i }));
-      const forbidden = CHANNEL_RULES[v.channel].forbidden;
-      const content = {
-        subject: forbidden.includes("subject") ? null : nullIfBlank(v.subject),
-        title: forbidden.includes("title") ? null : nullIfBlank(v.title),
-        bodyText: nullIfBlank(v.bodyText),
-        bodyHtml: forbidden.includes("bodyHtml") ? null : nullIfBlank(v.bodyHtml),
-      };
+      const { parameters, content } = toPayload(v);
       if (target?.mode === "edit") {
         return notificationTemplatesService.updateDraft(target.templateCode, target.channel, target.version.versionId, { expectedVersion: target.version.concurrencyVersion, ...content, parameters });
       }
@@ -154,6 +184,9 @@ export function TemplateFormDialog({ target, onOpenChange, onCreated }: { target
             <Button variant="secondary" onClick={() => onOpenChange(false)} disabled={save.isPending}>
               Cancel
             </Button>
+            <Button variant="secondary" loading={validate.isPending} disabled={save.isPending} onClick={() => validate.mutate(form.getValues())}>
+              Check with server
+            </Button>
             <Button type="submit" form="template-form" loading={save.isPending}>
               {editing ? "Save draft" : "Create template"}
             </Button>
@@ -162,6 +195,16 @@ export function TemplateFormDialog({ target, onOpenChange, onCreated }: { target
       >
         <form id="template-form" onSubmit={onSubmit} noValidate className="space-y-5">
           <FormError message={formError} />
+          {check && (
+            <section aria-label="Server check" className="rounded-md border border-border p-3">
+              <p className="mb-2 text-sm font-medium text-foreground">
+                {check.isValidForSave ? "Server check: can be saved." : "Server check: fix these before saving."}
+                {check.securityClassification && check.securityClassification !== "ORDINARY" ? ` Security: ${humanize(check.securityClassification).toLowerCase()}.` : ""}
+              </p>
+              <ValidationIssues issues={check.issues} />
+              {!!check.missingProducerParameters?.length && <p className="mt-2 text-xs text-muted-foreground">Not supplied by the backend yet: {check.missingProducerParameters.join(", ")}</p>}
+            </section>
+          )}
           <div className="grid gap-4 sm:grid-cols-3">
             <FormField label="Template code" htmlFor="tpl-code" required={!editing} error={errors.templateCode?.message} hint="Unique per channel. Max 150.">
               <Input className="font-mono" maxLength={150} disabled={editing} autoComplete="off" {...form.register("templateCode")} />

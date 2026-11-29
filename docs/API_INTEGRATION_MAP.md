@@ -60,7 +60,7 @@ running gateway. *No endpoint is marked Live: the gateway was not reachable from
 | Inspections | `/api/v1/admin/catalog/inspections` (+ `/{id}`, assign, reassign, start, responses, evidence, complete, cancel, authorize-reinspection) | GET, POST, PUT, DELETE | inspections.view / assign / perform / override | Inspection detail | Integrated |
 | Files | `/api/v1/files/upload-requests`, `/{id}/complete`, `/{id}`, `/{id}/download-url` | POST, GET | signed-in (owner-scoped) | Profile photo, inspection evidence | Integrated |
 | Buyers (one-ID verification, Q1–Q15) | `/api/v1/admin/marketplace/buyers` (+ `/{id}`, `/{id}/documents`, `/{id}/documents/{docId}/download-url`, `/{id}/documents/{docId}/review`, `/{id}/verify`, `/{id}/reject`, `/{id}/suspend`, `/{id}/history`) | GET, POST | buyers.view / verify / reject / suspend | Buyers | Integrated (6 Nov 2026, backend 2239c6a; see contracts/buyer-verification.md) |
-| Notifications | `/api/v1/admin/notification-templates` (+ `/{code}/{channel}`, versions, activate, retire) | GET, POST, PUT | notification-templates.* | Notifications | Integrated |
+| Notifications | `/api/v1/admin/notification-templates` (+ `/{code}/{channel}`, versions, version detail, validate, preview, compare, audit, approve, activate, retire, revoke, restore) | GET, POST, PUT | notification-templates.* | Notifications | Integrated (EMAIL-08, 29 Nov). Not built: `test-email` (off by default, sends real email) and `import` (operational, owner approval) |
 
 ## Routed by the gateway but not implemented by the backend (blockers)
 

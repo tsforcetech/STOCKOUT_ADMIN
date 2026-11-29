@@ -58,7 +58,13 @@ function TemplatesContent() {
             <span className="text-muted-foreground">None</span>
           ),
       },
-      { id: "created", header: "Created", cell: ({ row }) => formatUtcDateTime(row.original.createdAtUtc) },
+      {
+        id: "draft",
+        header: "Draft",
+        cell: ({ row }) =>
+          row.original.draftVersionNumber != null ? <Badge tone="warning">v{row.original.draftVersionNumber} in progress</Badge> : <span className="text-muted-foreground">–</span>,
+      },
+      { id: "updated", header: "Last change", cell: ({ row }) => formatUtcDateTime(row.original.updatedAtUtc ?? row.original.createdAtUtc) },
     ],
     [],
   );
@@ -68,7 +74,7 @@ function TemplatesContent() {
       <PageHeader
         eyebrow="StockOut administration"
         title="Notifications"
-        description="Manage notification templates per channel: draft, review, activate and retire versions."
+        description="Manage notification templates per channel: draft, preview, approve, activate, retire and revoke versions."
         actions={
           can(P.NOTIFICATION_TEMPLATES_CREATE) && (
             <Button variant="action" onClick={() => setFormTarget({ mode: "create" })}>
@@ -130,7 +136,9 @@ function TemplatesContent() {
           emptyTitle={filtered ? "No templates match these filters" : "No notification templates yet"}
           emptyDescription={filtered ? "The status filter matches templates having any version in that status." : undefined}
         />
-        <p className="mt-3 text-xs text-muted-foreground">Seeded roles only grant notification-templates.view; create/update/activate/retire require those permissions to be added to a role.</p>
+        <p className="mt-3 text-xs text-muted-foreground">
+          Seeded roles only grant notification-templates.view. Create, update, approve, activate, retire and revoke each need their permission added to a role. A draft must be approved by a different admin than its author before it can go live.
+        </p>
       </SectionCard>
 
       <TemplateDetailDialog template={detail} onOpenChange={(o) => !o && setDetail(null)} />

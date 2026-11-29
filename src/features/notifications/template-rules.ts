@@ -3,7 +3,7 @@ import type { NotificationTemplateChannel, NotificationTemplateDataType, Notific
 
 export const CHANNELS: NotificationTemplateChannel[] = ["EMAIL", "SMS", "PUSH", "IN_APP", "WHATSAPP"];
 export const PURPOSES: NotificationTemplatePurpose[] = ["TRANSACTIONAL", "SECURITY", "SYSTEM", "MARKETING"];
-export const STATUSES: NotificationTemplateStatus[] = ["DRAFT", "ACTIVE", "RETIRED"];
+export const STATUSES: NotificationTemplateStatus[] = ["DRAFT", "ACTIVE", "RETIRED", "REVOKED"];
 export const DATA_TYPES: NotificationTemplateDataType[] = ["STRING", "NUMBER", "DATETIME", "URL"];
 
 export const CHANNEL_LABEL: Record<NotificationTemplateChannel, string> = { EMAIL: "Email", SMS: "SMS", PUSH: "Push", IN_APP: "In-app", WHATSAPP: "WhatsApp" };
@@ -75,6 +75,26 @@ const MESSAGES: Record<NotificationTemplateErrorCode, string> = {
   TEMPLATE_CONTENT_INVALID: "The content is not valid for this channel (check required fields and {{placeholders}}).",
   TEMPLATE_PARAMETER_INVALID: "One or more parameters are invalid (name format, data type, order, or duplicate names).",
   TEMPLATE_PLACEHOLDER_UNDECLARED: "The content uses a {{placeholder}} that is not declared as a parameter.",
+  TEMPLATE_ACTIVATION_DISABLED: "Activation is switched off on the server for now. The draft is kept; activate it once the backend team turns activation on.",
+  TEMPLATE_APPROVAL_REQUIRED_OR_STALE: "This draft needs approval by a second admin before it can go live (or it changed after approval).",
+  TEMPLATE_APPROVAL_STALE: "The draft changed after it was approved. Ask a second admin to approve it again.",
+  APPROVAL_MAKER_CHECKER_VIOLATION: "You can't approve a draft you wrote. Another admin with approve permission must approve it.",
+  APPROVAL_ACTOR_REQUIRED: "Your session could not be identified. Sign in again and retry.",
+  REVOCATION_REASON_REQUIRED: "Enter a reason for revoking this version.",
+  TEMPLATE_REVOKED_CANNOT_RESTORE: "A revoked version can't be restored.",
+  PREVIEW_SECURITY_VALIDATION_FAILED: "The preview was blocked by the security checks (unsafe HTML, a link to a host that isn't allowed, or a sensitive value in the wrong place).",
+  TEMPLATE_SECURITY_POLICY_BLOCKED: "This template is protected by the security policy and can't be activated from the console.",
+  TEMPLATE_PRODUCER_NOT_READY: "The backend doesn't send this notification's data yet, so it can't go live.",
+  TEMPLATE_READINESS_UNVERIFIED: "This template's backend readiness hasn't been verified yet.",
+  TEMPLATE_PARAMETER_PRODUCER_NOT_SUPPORTED: "A {{placeholder}} isn't supplied by the backend for this notification. Remove it or ask the backend team to add it.",
+  TEMPLATE_PARAMETER_TYPE_MISMATCH: "A parameter's data type doesn't match what the backend sends.",
+  TEMPLATE_PARAMETER_OPTIONALITY_MISMATCH: "A parameter is marked required but the backend may leave it empty (or the other way round).",
+  TEMPLATE_FRAGMENT_UNSUPPORTED: "The template uses an HTML fragment the backend can't build yet.",
+  TEMPLATE_READINESS_ARTIFACT_MISSING: "The server's readiness file is missing. Ask the backend team to redeploy.",
+  TEMPLATE_READINESS_ARTIFACT_INVALID: "The server's readiness file failed its integrity check. Ask the backend team to redeploy.",
+  TEMPLATE_READINESS_RELEASE_MISMATCH: "The server's readiness file is from a different release. Ask the backend team to redeploy.",
+  TEMPLATE_CHANNEL_NOT_ACTIVATION_READY: "This channel can't be activated yet.",
+  TEMPLATE_PARAMETER_SENSITIVITY_DOWNGRADE_FORBIDDEN: "A sensitive parameter can't be made less sensitive.",
 };
 
 export function templateErrorCode(error: unknown): string | undefined {

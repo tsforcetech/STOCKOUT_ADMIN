@@ -1,10 +1,11 @@
 import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CheckCircleIcon, CopySimpleIcon, PencilSimpleIcon, ProhibitIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, CheckCircleIcon, CopySimpleIcon, PencilSimpleIcon, ProhibitIcon, SealCheckIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Dialog, DialogContent, ConfirmDialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/misc";
+import { Badge, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/misc";
+import { Label, Textarea } from "@/components/ui/input";
 import { DetailList } from "@/components/common/page-header";
 import { StatusBadge } from "@/components/common/status-badge";
 import { IdText } from "@/components/common/copy-button";
@@ -20,8 +21,9 @@ import { formatUtcDateTime } from "@/features/team/utc";
 import { templateKeys, useTemplateVersionsQuery } from "./queries";
 import { CHANNEL_LABEL, templateErrorCode, templateErrorMessage } from "./template-rules";
 import { TemplateFormDialog, type TemplateFormTarget } from "./template-form-dialog";
+import { ApprovalBadge, approvalState, TemplateAudit, TemplateCompare, TemplatePreview } from "./template-governance";
 
-type Transition = { kind: "activate" | "retire"; version: NotificationTemplateVersionResponse } | null;
+type Transition = { kind: "activate" | "retire" | "approve" | "restore"; version: NotificationTemplateVersionResponse } | null;
 
 function ContentBlock({ label, value, mono }: { label: string; value: string | null; mono?: boolean }) {
   if (value === null || value === "") return null;
@@ -32,6 +34,21 @@ function ContentBlock({ label, value, mono }: { label: string; value: string | n
     </div>
   );
 }
+
+const CONFIRM: Record<NonNullable<Transition>["kind"], { title: (n: number) => string; description: string; label: string }> = {
+  activate: { title: (n) => `Activate version ${n}?`, description: "", label: "Activate" },
+  retire: {
+    title: (n) => `Retire version ${n}?`,
+    description: "The template will have no active version, so notifications that rely on it cannot be rendered until another version is activated.",
+    label: "Retire",
+  },
+  approve: {
+    title: (n) => `Approve version ${n}?`,
+    description: "Check the Preview tab first. Your approval covers this exact content; any later edit needs a new approval. You can't approve a draft you wrote yourself.",
+    label: "Approve",
+  },
+  restore: { title: (n) => `Restore version ${n} as a new draft?`, description: "Its content is copied into a new draft. Nothing changes for live notifications until that draft is approved and activated.", label: "Restore as draft" },
+};
 
 /** Version history + lifecycle actions for one (templateCode, channel). */
 export function TemplateDetailDialog({ template, onOpenChange }: { template: NotificationTemplateSummaryResponse | null; onOpenChange: (open: boolean) => void }) {
@@ -68,15 +85,41 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
   });
 
   const change = useApiMutation({
-    mutationFn: (t: NonNullable<Transition>) =>
-      t.kind === "activate"
-        ? notificationTemplatesService.activate(code, channel, t.version.versionId, t.version.concurrencyVersion)
-        : notificationTemplatesService.retire(code, channel, t.version.versionId, t.version.concurrencyVersion),
+    mutationFn: async (t: NonNullable<Transition>): Promise<{ versionId: string }> => {
+      const v = t.version;
+      if (t.kind === "activate") return notificationTemplatesService.activate(code, channel, v.versionId, v.concurrencyVersion);
+      if (t.kind === "retire") return notificationTemplatesService.retire(code, channel, v.versionId, v.concurrencyVersion);
+      if (t.kind === "approve") return notificationTemplatesService.approve(code, channel, v.versionId, v.concurrencyVersion);
+      return notificationTemplatesService.restore(code, channel, v.versionId);
+    },
     invalidate: [templateKeys.all],
     toastOnError: false,
-    successMessage: (_d, t) => (t.kind === "activate" ? `Version ${t.version.versionNumber} is now active.` : `Version ${t.version.versionNumber} retired. This template has no active version.`),
-    onSuccess: () => setTransition(null),
+    successMessage: (_d, t) =>
+      ({
+        activate: `Version ${t.version.versionNumber} is now active.`,
+        retire: `Version ${t.version.versionNumber} retired. This template has no active version.`,
+        approve: `Version ${t.version.versionNumber} approved. It can now be activated.`,
+        restore: `Version ${t.version.versionNumber} copied into a new draft.`,
+      })[t.kind],
+    onSuccess: (d, t) => {
+      setTransition(null);
+      if (t.kind === "restore") setSelectedId(d.versionId);
+    },
   });
+
+  const [revokeTarget, setRevokeTarget] = React.useState<NotificationTemplateVersionResponse | null>(null);
+  const [revokeReason, setRevokeReason] = React.useState("");
+  const revoke = useApiMutation({
+    mutationFn: (v: NotificationTemplateVersionResponse) => notificationTemplatesService.revoke(code, channel, v.versionId, v.concurrencyVersion, revokeReason.trim()),
+    invalidate: [templateKeys.all],
+    toastOnError: false,
+    successMessage: (_d, v) => `Version ${v.versionNumber} revoked.`,
+    onSuccess: () => {
+      setRevokeTarget(null);
+      setRevokeReason("");
+    },
+  });
+  const [tab, setTab] = React.useState("content");
 
   const activeVersion = list.find((v) => v.status === "ACTIVE");
 
@@ -147,12 +190,59 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
                         <CheckCircleIcon /> Activate
                       </Button>
                     )}
+                    {selected.status === "DRAFT" && can(P.NOTIFICATION_TEMPLATES_APPROVE) && approvalState(selected) !== "approved" && (
+                      <Button variant="secondary" size="sm" onClick={() => setTransition({ kind: "approve", version: selected })}>
+                        <SealCheckIcon /> Approve
+                      </Button>
+                    )}
                     {selected.status === "ACTIVE" && can(P.NOTIFICATION_TEMPLATES_DEACTIVATE) && (
                       <Button variant="danger" size="sm" onClick={() => setTransition({ kind: "retire", version: selected })}>
                         <ProhibitIcon /> Retire
                       </Button>
                     )}
+                    {(selected.status === "ACTIVE" || selected.status === "RETIRED") && can(P.NOTIFICATION_TEMPLATES_CREATE) && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={Boolean(draft)}
+                        title={draft ? "A draft already exists (one draft per template)." : undefined}
+                        onClick={() => setTransition({ kind: "restore", version: selected })}
+                      >
+                        <ArrowCounterClockwiseIcon /> Restore as draft
+                      </Button>
+                    )}
+                    {selected.status !== "REVOKED" && can(P.NOTIFICATION_TEMPLATES_REVOKE) && (
+                      <Button variant="danger-ghost" size="sm" onClick={() => setRevokeTarget(selected)}>
+                        <XCircleIcon /> Revoke
+                      </Button>
+                    )}
+                    <span className="self-center">
+                      <ApprovalBadge version={selected} />
+                    </span>
                   </div>
+                  {selected.status === "REVOKED" && (
+                    <p className="rounded-md bg-danger-soft p-3 text-sm text-danger-soft-foreground">
+                      Revoked {formatUtcDateTime(selected.revokedAtUtc)}
+                      {selected.revocationReason ? `: ${selected.revocationReason}` : "."} It can't be used, retried or restored.
+                    </p>
+                  )}
+                  <Tabs value={tab} onValueChange={setTab}>
+                    <TabsList>
+                      <TabsTrigger value="content">Content</TabsTrigger>
+                      <TabsTrigger value="preview">Preview</TabsTrigger>
+                      <TabsTrigger value="compare">Compare</TabsTrigger>
+                      <TabsTrigger value="history">History</TabsTrigger>
+                    </TabsList>
+                    <TabsContent value="preview" className="pt-4">
+                      {tab === "preview" && <TemplatePreview code={code} channel={channel} version={selected} />}
+                    </TabsContent>
+                    <TabsContent value="compare" className="pt-4">
+                      {tab === "compare" && <TemplateCompare key={code + channel} code={code} channel={channel} versions={list} />}
+                    </TabsContent>
+                    <TabsContent value="history" className="pt-4">
+                      {tab === "history" && <TemplateAudit code={code} channel={channel} />}
+                    </TabsContent>
+                    <TabsContent value="content" className="space-y-4 pt-4">
                   <ContentBlock label="Subject" value={selected.subject} />
                   <ContentBlock label="Title" value={selected.title} />
                   <ContentBlock label="Text body" value={selected.bodyText} />
@@ -168,6 +258,7 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
                               <Badge tone={p.isRequired ? "primary" : "neutral"} title={p.description ?? undefined}>
                                 <span className="font-mono">{p.name}</span> · {p.dataType}
                                 {p.isRequired ? " · required" : ""}
+                                {p.sensitivity && p.sensitivity !== "ORDINARY" ? ` · ${humanize(p.sensitivity).toLowerCase()}` : ""}
                               </Badge>
                             </li>
                           ))}
@@ -185,8 +276,11 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
                       { label: "Retired", value: formatUtcDateTime(selected.retiredAtUtc) },
                       { label: "Concurrency version", value: selected.concurrencyVersion },
                       { label: "Version ID", value: <IdText value={selected.versionId} /> },
+                      { label: "Approved", value: formatUtcDateTime(selected.approvedAtUtc) },
                     ]}
                   />
+                    </TabsContent>
+                  </Tabs>
                 </div>
               )}
             </div>
@@ -198,19 +292,41 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
       <ConfirmDialog
         open={transition !== null}
         onOpenChange={(o) => !o && setTransition(null)}
-        title={transition?.kind === "activate" ? `Activate version ${transition.version.versionNumber}?` : `Retire version ${transition?.version.versionNumber ?? ""}?`}
+        title={transition ? CONFIRM[transition.kind].title(transition.version.versionNumber) : ""}
         description={
           transition?.kind === "activate"
-            ? activeVersion
-              ? `It replaces active version ${activeVersion.versionNumber}, which will be retired. New notifications use this content immediately.`
-              : "New notifications use this content immediately."
-            : "The template will have no active version, so notifications that rely on it cannot be rendered until another version is activated."
+            ? `${activeVersion ? `It replaces active version ${activeVersion.versionNumber}, which will be retired. ` : ""}New notifications use this content immediately.${approvalState(transition.version) !== "approved" ? " It hasn't been approved yet, so the server may refuse until a second admin approves it." : ""}`
+            : transition
+              ? CONFIRM[transition.kind].description
+              : ""
         }
-        confirmLabel={transition?.kind === "activate" ? "Activate" : "Retire"}
-        tone={transition?.kind === "activate" ? "primary" : "danger"}
+        confirmLabel={transition ? CONFIRM[transition.kind].label : "Confirm"}
+        tone={transition?.kind === "retire" ? "danger" : "primary"}
         loading={change.isPending}
         onConfirm={() => transition && change.mutate(transition, { onError: (e) => { onError(e); setTransition(null); } })}
       />
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setRevokeTarget(null);
+            setRevokeReason("");
+          }
+        }}
+        title={`Revoke version ${revokeTarget?.versionNumber ?? ""}?`}
+        description="Revoking is permanent. The version can't be used, retried or restored. Use it for content that must never be sent again."
+        confirmLabel="Revoke"
+        tone="danger"
+        loading={revoke.isPending}
+        onConfirm={() => {
+          if (!revokeTarget || !revokeReason.trim()) return;
+          revoke.mutate(revokeTarget, { onError: (e) => { onError(e); setRevokeTarget(null); } });
+        }}
+      >
+        <Label htmlFor="revoke-reason">Reason (required)</Label>
+        <Textarea id="revoke-reason" rows={3} className="mt-1" value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} maxLength={500} />
+        <p className="mt-1 text-xs text-muted-foreground">Required. It's kept in the template history.</p>
+      </ConfirmDialog>
     </>
   );
 }

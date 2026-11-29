@@ -69,6 +69,7 @@ Severity-ordered; details and file:line citations in `docs/contracts/`.
 ## Known frontend limitations
 
 * Figma raster assets (logo, login photo) still need exporting to `src/assets/brand/` — text wordmark meanwhile.
-* No notification bell / global data search: no backend APIs.
+* No global data search: no backend API. (Notification bell + Inbox added 26 Nov.)
+* Notification templates (29 Nov, EMAIL-08): preview in a sandboxed iframe, server check, approve, revoke, restore as draft, compare versions, history. Synthetic test email and bulk import are not in the console (server-disabled / owner-approval operations).
 * Refresh token persists in `sessionStorage` (backend issues body tokens, no HttpOnly cookie). Moving to an
   HttpOnly refresh cookie on the backend would remove browser token exposure; only `token-store.ts` changes.
