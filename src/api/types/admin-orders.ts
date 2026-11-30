@@ -193,6 +193,45 @@ export interface AdminOrderDetailDto {
   claims: unknown[];
   escalations: unknown[];
   acceptanceEvents: unknown[];
+  /** Dynamic delivery pricing (handoff 30 Nov). Admin only: provider cost and StockOut markup. Null on older orders. */
+  deliveryPricingBreakdown?: AdminDeliveryPricingBreakdownDto | null;
+}
+
+/** C# AdminSubOrderDeliveryPricingBreakdownDto. */
+export interface AdminSubOrderDeliveryPricingBreakdownDto {
+  subOrderId: string;
+  subOrderNumber: string;
+  sellerOrganizationId: string;
+  deliveryMode: string | null;
+  fulfillmentMethod: string;
+  deliveryProvider: string | null;
+  providerQuoteReference: string | null;
+  providerDeliveryCharge: number | null;
+  stockoutMarkupPercent: number | null;
+  stockoutMarkupAmount: number | null;
+  customerDeliveryCharge: number | null;
+  deliveryFeeSubtotal: number;
+  deliveryVatAmount: number;
+  quoteTimestampUtc: string | null;
+  quoteExpiresAtUtc: string | null;
+}
+
+/** C# AdminDeliveryPricingBreakdownDto. */
+export interface AdminDeliveryPricingBreakdownDto {
+  deliveryProvider: string | null;
+  providerQuoteReference: string | null;
+  providerDeliveryCharge: number | null;
+  stockoutMarkupPercent: number | null;
+  stockoutMarkupAmount: number | null;
+  customerDeliveryCharge: number | null;
+  deliveryFeeSubtotal: number;
+  deliveryVatAmount: number;
+  /** deliveryFeeSubtotal + deliveryVatAmount. */
+  totalDeliveryGrossAmount: number;
+  currency: string;
+  quoteTimestampUtc: string | null;
+  quoteExpiresAtUtc: string | null;
+  subOrders: AdminSubOrderDeliveryPricingBreakdownDto[];
 }
 
 export interface AdminTimelineEventDto {

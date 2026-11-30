@@ -14,7 +14,7 @@ import { ErrorState, PageSkeleton } from "@/components/feedback/states";
 import { isApiError } from "@/lib/api/errors";
 import { formatMoney, formatNumber, humanize } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
-import type { AdminOrderDetailDto, AdminSubOrderDto, AdminTimelineEventDto } from "@/api/types/admin-orders";
+import type { AdminDeliveryPricingBreakdownDto, AdminOrderDetailDto, AdminSubOrderDto, AdminTimelineEventDto } from "@/api/types/admin-orders";
 import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
 import { Notice, PanelTitle, fmtUtc } from "@/features/listings/shared";
 import { env } from "@/config/env";
@@ -228,6 +228,7 @@ export default function OrderDetailPage() {
                 { label: "Total", value: <span className="font-bold">{formatMoney(o.totalPayableAmount, cur)}</span> },
               ]}
             />
+            {d.deliveryPricingBreakdown && <DeliveryPricing b={d.deliveryPricingBreakdown} />}
           </SectionCard>
           <SectionCard>
             <PanelTitle title="Timeline" description="Only events the system recorded, oldest first." />
@@ -294,5 +295,30 @@ export default function OrderDetailPage() {
         </div>
       </div>
     </>
+  );
+}
+
+/** Admin-only delivery breakdown (delivery pricing handoff 30 Nov): what the provider charges, StockOut's markup, what the buyer pays. */
+export function DeliveryPricing({ b }: { b: AdminDeliveryPricingBreakdownDto }) {
+  const cur = b.currency || "AED";
+  const money = (v: number | null | undefined) => (v == null ? "—" : formatMoney(v, cur));
+  if (b.providerDeliveryCharge == null && b.customerDeliveryCharge == null) return null;
+  return (
+    <section aria-label="Delivery pricing" className="mt-4 rounded-lg border border-border p-3">
+      <p className="text-sm font-medium text-foreground">
+        Delivery pricing{b.deliveryProvider && b.deliveryProvider !== "NONE" ? ` · ${b.deliveryProvider}` : ""}
+        {b.providerQuoteReference ? <span className="font-normal text-muted-foreground"> · quote {b.providerQuoteReference}</span> : null}
+      </p>
+      <DetailList
+        columns={2}
+        items={[
+          { label: "Provider charge", value: money(b.providerDeliveryCharge) },
+          { label: `StockOut markup${b.stockoutMarkupPercent != null ? ` (${formatNumber(b.stockoutMarkupPercent)}%)` : ""}`, value: money(b.stockoutMarkupAmount) },
+          { label: "Buyer pays (incl. VAT)", value: <span className="font-bold">{money(b.customerDeliveryCharge ?? b.totalDeliveryGrossAmount)}</span> },
+          { label: "Of which VAT", value: money(b.deliveryVatAmount) },
+        ]}
+      />
+      <p className="mt-2 text-xs text-muted-foreground">Admin only. Buyers and sellers see just the delivery charge.</p>
+    </section>
   );
 }
