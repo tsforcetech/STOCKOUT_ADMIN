@@ -143,6 +143,8 @@ Contracts: `Contracts/NotificationTemplates/Requests.cs`, `Responses.cs`; TS: `s
   - `POST /import` — `.import`. Dry run first; execute with `confirmExecution`, `targetEnvironment` and the dry run's `planFingerprint` (fingerprint includes the environment, so the console asks for it before the dry run). `DraftImportItemResult.action` is a number (enum, no string converter).
   - Approval: protected (`AUTH_*`, `COMPANY_INVITATION`) and financial (`FINANCE_`, `BUYER_PAYMENT_`, `BUYER_REFUND_`, `SELLER_PAYOUT_`) templates always show Approve; ordinary templates hide it when the detail GET reports `activationReady` (simplified workflow).
 
+- v1.1 handoff (30 Nov, backend `cd636e3`): EM-01 (deliveries 500) and EM-02 (legacy sensitivity) fixed and verified live; `canonical-import-payload.json` (63 templates, `targetEnvironment: "Production"`) loads directly into Import drafts, which pre-fills the environment from the file. Live dry run 30 Nov: 63 valid, 58 create + 5 new drafts, 0 conflicts.
+
 ## C. Search & Discovery — `/api/v1/search/*`
 
 Program: `search-discovery/src/Emcore.SearchDiscovery.Api/Program.cs` (`SP`). Contracts: `.../Contracts/Search/SearchListingsContracts.cs` (`SC`), `SearchSuggestionsContracts.cs` (`SSC`). Validators: `.../Application/Search/SearchListingsRequestValidator.cs` (`SV`), `SearchSuggestionsRequestValidator.cs` (`SSV`).

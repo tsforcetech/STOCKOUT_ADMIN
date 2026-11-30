@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithApp, sessionRoutes } from "@/test/render";
 import { mockFetch } from "@/test/http";
 import { approvalRequired } from "../template-rules";
-import { importActionLabel, parseImportFile } from "../template-tools";
+import { importActionLabel, importFileEnvironment, parseImportFile } from "../template-tools";
 import NotificationTemplatesPage from "../templates-page";
 
 afterEach(() => {
@@ -62,6 +62,10 @@ describe("email management handoff v1.0 rules", () => {
     expect(c).toEqual([{ templateCode: T, channel: "EMAIL", purpose: "TRANSACTIONAL", subject: "s", bodyText: "t", bodyHtml: "<p>h</p>", parameters: [], expectedFingerprint: "ab" }]);
     expect(() => parseImportFile("[]")).toThrow(/No templates/);
     expect(importActionLabel(4)).toMatch(/conflict requires review/i);
+    const payload = JSON.stringify({ dryRun: true, confirmExecution: false, targetEnvironment: "Production", candidates: [{ templateCode: T, channel: "EMAIL", purpose: "TRANSACTIONAL", subject: "s", bodyText: "t", bodyHtml: "h", parameters: [], expectedFingerprint: "f" }] });
+    expect(parseImportFile(payload)).toHaveLength(1);
+    expect(importFileEnvironment(payload)).toBe("Production");
+    expect(importFileEnvironment("[]")).toBe("");
   });
 });
 

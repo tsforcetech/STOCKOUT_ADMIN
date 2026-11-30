@@ -79,7 +79,17 @@ export function TestEmailDialog({ code, channel, version, onOpenChange }: { code
   );
 }
 
-/** Accepts the backend script's output ({ readyDrafts: [...] }), { candidates: [...] } or a bare array. */
+/** The environment name a request-shaped file carries (canonical-import-payload.json has "targetEnvironment"). */
+export function importFileEnvironment(text: string): string {
+  try {
+    const raw = JSON.parse(text) as { targetEnvironment?: unknown };
+    return typeof raw?.targetEnvironment === "string" ? raw.targetEnvironment.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Accepts canonical-import-payload.json ({ candidates: [...] }), the script's { readyDrafts: [...] } or a bare array. */
 export function parseImportFile(text: string): ImportNotificationTemplateCandidateDto[] {
   const raw = JSON.parse(text) as unknown;
   const list = Array.isArray(raw) ? raw : ((raw as { readyDrafts?: unknown; candidates?: unknown }).readyDrafts ?? (raw as { candidates?: unknown }).candidates);
@@ -146,7 +156,10 @@ export function ImportDraftsDialog({ open, onOpenChange }: { open: boolean; onOp
     if (!f) return;
     setFileName(f.name);
     try {
-      setCandidates(parseImportFile(await f.text()));
+      const text = await f.text();
+      setCandidates(parseImportFile(text));
+      const fileEnv = importFileEnvironment(text);
+      if (fileEnv && !env.trim()) setEnv(fileEnv);
     } catch (e) {
       setError(e instanceof Error ? e.message : "This file couldn't be read.");
     }
