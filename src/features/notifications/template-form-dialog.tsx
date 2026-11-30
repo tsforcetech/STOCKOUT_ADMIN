@@ -88,7 +88,11 @@ export function TemplateFormDialog({ target, onOpenChange, onCreated }: { target
     }
   }, [target, form]);
 
-  /** Sensitivity / allowed contexts aren't edited here; keep what the saved draft has so a save never downgrades them. */
+  /**
+   * Sensitivity / allowed contexts aren't edited here; keep what the saved draft has so a save never downgrades them.
+   * ORDINARY is sent as "not set" so the server applies its canonical default (legacy versions store ORDINARY below the
+   * baseline, which the server refuses as a downgrade — backend bug EM-02).
+   */
   const keptSecurity = React.useMemo(() => {
     const m = new Map<string, { sensitivity: string | null; allowedContexts: string[] | null }>();
     if (target?.mode === "edit")
@@ -100,7 +104,7 @@ export function TemplateFormDialog({ target, onOpenChange, onCreated }: { target
   const toPayload = (v: Values) => {
     const parameters: NotificationTemplateParameterDto[] = v.parameters.map((p, i) => {
       const kept = keptSecurity.get(p.name.trim().toLowerCase());
-      return { name: p.name.trim(), dataType: p.dataType, isRequired: p.isRequired, description: p.description.trim() || null, displayOrder: i, ...(kept?.sensitivity ? { sensitivity: kept.sensitivity, allowedContexts: kept.allowedContexts } : {}) };
+      return { name: p.name.trim(), dataType: p.dataType, isRequired: p.isRequired, description: p.description.trim() || null, displayOrder: i, ...(kept?.sensitivity && kept.sensitivity.toUpperCase() !== "ORDINARY" ? { sensitivity: kept.sensitivity, allowedContexts: kept.allowedContexts } : {}) };
     });
     const forbidden = CHANNEL_RULES[v.channel].forbidden;
     const content = {

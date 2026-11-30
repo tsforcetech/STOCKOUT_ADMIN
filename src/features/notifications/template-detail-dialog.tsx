@@ -147,7 +147,7 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
               {(isProtectedTemplate(code) || isFinancialTemplate(code)) && (
                 <p className="text-xs text-muted-foreground">{isProtectedTemplate(code) ? "Sign-in / invitation" : "Payment"} template: a second admin must approve every new version before it can go live.</p>
               )}
-              {detail.data?.activationBlockerCode && <p className="text-xs text-muted-foreground">Can't go live yet: {templateCodeMessage(detail.data.activationBlockerCode)}</p>}
+              {detail.data?.activationBlockerCode && detail.data.activationBlockerCode !== "NO_DRAFT_VERSION" && <p className="text-xs text-muted-foreground">Can't go live yet: {templateCodeMessage(detail.data.activationBlockerCode)}</p>}
             </div>
           )}
           <div className="mb-4 flex flex-wrap gap-2">

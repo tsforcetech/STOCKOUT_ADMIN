@@ -99,3 +99,23 @@ describe("template detail (handoff v1.0)", () => {
     expect(await within(testDialog).findByText(/isn't on the server's test allowlist/)).toBeInTheDocument();
   });
 });
+
+describe("legacy sensitivity (backend EM-02)", () => {
+  it("sends ORDINARY parameters without a sensitivity so the server applies its default", async () => {
+    const { TemplateFormDialog } = await import("../template-form-dialog");
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const { calls } = mockFetch([
+      ...sessionRoutes(["notification-templates.view", "notification-templates.update"]),
+      { method: "PUT", path: `${BASE}/${T}/EMAIL/versions/${DRAFT}`, respond: () => ({ body: { success: true, data: { versionId: DRAFT, concurrencyVersion: 3 } } }) },
+    ]);
+    const v = version(DRAFT, 2, "DRAFT") as unknown as { parameters: Array<Record<string, unknown>>; bodyText: string };
+    v.parameters.push({ parameterId: "p2", versionId: DRAFT, name: "ResetUrl", dataType: "URL", isRequired: true, description: null, displayOrder: 1, sensitivity: "AUTH_SECRET_URL", allowedContexts: "HREF" });
+    v.bodyText = "Hi {{OrderNumber}} {{ResetUrl}}";
+    renderWithApp([{ path: "/", element: <TemplateFormDialog target={{ mode: "edit", templateCode: T, channel: "EMAIL", purpose: "TRANSACTIONAL", version: v as never }} onOpenChange={() => {}} /> }], "/");
+    await userEvent.click(await screen.findByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const body = calls.find((c) => c.method === "PUT")!.body as { parameters: Array<Record<string, unknown>> };
+    expect(body.parameters[0]).not.toHaveProperty("sensitivity");
+    expect(body.parameters[1]).toMatchObject({ name: "ResetUrl", sensitivity: "AUTH_SECRET_URL", allowedContexts: ["HREF"] });
+  });
+});

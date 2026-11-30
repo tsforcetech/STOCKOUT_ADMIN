@@ -140,6 +140,7 @@ export function templateErrorMessage(error: unknown): string {
 
 /** Plain-language text for a server code (e.g. activationBlockerCode); falls back to the code itself. */
 export function templateCodeMessage(code: string): string {
+  if (code === "NO_DRAFT_VERSION") return "There's no draft yet. Create a new draft version to change this template.";
   return code in MESSAGES ? MESSAGES[code as NotificationTemplateErrorCode] : humanizeCode(code);
 }
 
