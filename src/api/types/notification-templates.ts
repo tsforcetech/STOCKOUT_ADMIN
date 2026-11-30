@@ -62,7 +62,23 @@ export type NotificationTemplateErrorCode =
   | 'TEMPLATE_READINESS_ARTIFACT_INVALID'
   | 'TEMPLATE_READINESS_RELEASE_MISMATCH'
   | 'TEMPLATE_CHANNEL_NOT_ACTIVATION_READY'
-  | 'TEMPLATE_PARAMETER_SENSITIVITY_DOWNGRADE_FORBIDDEN';
+  | 'TEMPLATE_PARAMETER_SENSITIVITY_DOWNGRADE_FORBIDDEN'
+  | 'TEMPLATE_PARAMETER_SENSITIVITY_INVALID'
+  | 'TEMPLATE_SUBJECT_CREDENTIAL_FORBIDDEN'
+  | 'TEMPLATE_REVOKED_CANNOT_TEST'
+  | 'TEST_EMAIL_DISABLED'
+  | 'TEST_EMAIL_RECIPIENT_NOT_ALLOWLISTED'
+  | 'TEST_EMAIL_RATE_LIMITED'
+  | 'TEST_EMAIL_CONFIRMATION_REQUIRED'
+  | 'TEST_EMAIL_SINGLE_VALID_RECIPIENT_REQUIRED'
+  | 'TEST_EMAIL_CHANNEL_UNSUPPORTED'
+  | 'TARGET_ENVIRONMENT_REQUIRED'
+  | 'TARGET_ENVIRONMENT_MISMATCH'
+  | 'TRUSTED_ENVIRONMENT_REQUIRED'
+  | 'IMPORT_ACTOR_REQUIRED'
+  | 'IMPORT_SERVICE_NOT_CONFIGURED'
+  | 'STALE_IMPORT_PLAN'
+  | 'STALE_IMPORT_PLAN_EXECUTION_CONFLICT';
 
 /** C# EnvelopeResponse<T>. */
 export interface NotificationEnvelope<T> {
@@ -156,6 +172,12 @@ export interface NotificationTemplateSummaryResponse {
   aggregateRevision: number;
   readinessEvaluationScope: string | null;
   activationBlockerCode: string | null;
+  /** Four separate readiness dimensions (handoff v1.0 §9); keep them visually distinct. */
+  templateReady: boolean;
+  contractReady: boolean;
+  businessTriggerConnected: boolean;
+  /** activeVersionId != null. */
+  enabled: boolean;
 }
 
 /** C# NotificationTemplateListResponse. */
@@ -385,3 +407,112 @@ export type NotificationTemplateValidationEnvelope = NotificationEnvelope<Notifi
 export type NotificationTemplatePreviewEnvelope = NotificationEnvelope<NotificationTemplatePreviewResponse>;
 export type NotificationTemplateComparisonEnvelope = NotificationEnvelope<NotificationTemplateVersionComparisonResponse>;
 export type NotificationTemplateAuditEnvelope = NotificationEnvelope<NotificationTemplateAuditListResponse>;
+
+/** Normalised EmailDeliveryStatuses. */
+export type EmailDeliveryStatus = 'PENDING' | 'PROCESSING' | 'SENT' | 'FAILED' | 'RETRY_PENDING' | 'RECONCILIATION_REQUIRED' | 'SKIPPED';
+
+/** C# EmailDeliveryHistoryItemResponse. */
+export interface EmailDeliveryHistoryItemResponse {
+  deliveryId: string;
+  sourceEventId: string;
+  templateCode: string;
+  channel: string;
+  templateVersion: number;
+  recipientEmail: string;
+  /** Raw DB status (SENDING, RETRY, UNKNOWN, ...). */
+  status: string;
+  deliveryStatus: EmailDeliveryStatus | string;
+  attemptCount: number;
+  maxAttempts: number;
+  lastErrorCode: string | null;
+  nextAttemptAtUtc: IsoDateTime | null;
+  sentAtUtc: IsoDateTime | null;
+  createdAtUtc: IsoDateTime;
+  updatedAtUtc: IsoDateTime;
+}
+
+/** C# EmailDeliveryHistoryListResponse. */
+export interface EmailDeliveryHistoryListResponse {
+  items: EmailDeliveryHistoryItemResponse[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
+/** C# SendSyntheticTestEmailRequest. Recipient must be on the server allowlist. */
+export interface SendSyntheticTestEmailRequest {
+  versionId: string;
+  recipientEmail: string;
+  confirmSyntheticTest: boolean;
+}
+
+/** C# SyntheticTestEmailResponse. */
+export interface SyntheticTestEmailResponse {
+  templateCode: string;
+  versionId: string;
+  recipientEmail: string;
+  renderedSubject: string;
+  usedSyntheticValuesOnly: boolean;
+  sentViaTransport: boolean;
+  outcomeCode: string;
+  sentAtUtc: IsoDateTime;
+}
+
+/** C# ImportNotificationTemplateCandidateDto. */
+export interface ImportNotificationTemplateCandidateDto {
+  templateCode: string;
+  channel: string;
+  purpose: string;
+  subject: string;
+  bodyText: string;
+  bodyHtml: string;
+  parameters: NotificationTemplateParameterDto[];
+  expectedFingerprint?: string | null;
+}
+
+/** C# ImportNotificationTemplateDraftsRequest. Draft-only; never activates or sends. */
+export interface ImportNotificationTemplateDraftsRequest {
+  candidates: ImportNotificationTemplateCandidateDto[];
+  dryRun: boolean;
+  confirmExecution: boolean;
+  targetEnvironment: string;
+  expectedPlanFingerprint?: string | null;
+}
+
+/** C# DraftImportAction, serialised as its number (no string enum converter). */
+export const DRAFT_IMPORT_ACTIONS = ['CREATE_TEMPLATE_AND_DRAFT', 'CREATE_NEW_DRAFT_VERSION', 'IDENTICAL_EXISTING_DRAFT', 'IDENTICAL_EXISTING_VERSION', 'CONFLICT_REQUIRES_REVIEW', 'VALIDATION_FAILED', 'AUTHORIZATION_BLOCKED'] as const;
+
+/** C# DraftImportItemResult. */
+export interface DraftImportItemResult {
+  templateCode: string;
+  channel: string;
+  action: number | string;
+  sourceFingerprint: string;
+  existingFingerprint: string | null;
+  existingActiveVersionId: string | null;
+  existingActiveVersionNumber: number | null;
+  createdOrMatchedVersionId: string | null;
+  errorCode: string | null;
+}
+
+/** C# DraftImportReport. */
+export interface DraftImportReport {
+  dryRun: boolean;
+  totalCandidates: number;
+  validCandidates: number;
+  invalidCandidates: number;
+  createdTemplates: number;
+  createdDraftVersions: number;
+  identicalExisting: number;
+  conflicts: number;
+  failedOperations: number;
+  authSensitiveCount: number;
+  activationAuthorized: boolean;
+  operationalEmailSends: number;
+  items: DraftImportItemResult[];
+  planFingerprint: string;
+}
+
+export type EmailDeliveryHistoryEnvelope = NotificationEnvelope<EmailDeliveryHistoryListResponse>;
+export type SyntheticTestEmailEnvelope = NotificationEnvelope<SyntheticTestEmailResponse>;
+export type DraftImportEnvelope = NotificationEnvelope<DraftImportReport>;

@@ -95,7 +95,38 @@ const MESSAGES: Record<NotificationTemplateErrorCode, string> = {
   TEMPLATE_READINESS_RELEASE_MISMATCH: "The server's readiness file is from a different release. Ask the backend team to redeploy.",
   TEMPLATE_CHANNEL_NOT_ACTIVATION_READY: "This channel can't be activated yet.",
   TEMPLATE_PARAMETER_SENSITIVITY_DOWNGRADE_FORBIDDEN: "A sensitive parameter can't be made less sensitive.",
+  TEMPLATE_PARAMETER_SENSITIVITY_INVALID: "A parameter has an unknown sensitivity value.",
+  TEMPLATE_SUBJECT_CREDENTIAL_FORBIDDEN: "Codes, reset links and invitation links can't go in the subject line. Move them to the body.",
+  TEMPLATE_REVOKED_CANNOT_TEST: "A revoked version can't be used for a test email.",
+  TEST_EMAIL_DISABLED: "Test emails are switched off on the server.",
+  TEST_EMAIL_RECIPIENT_NOT_ALLOWLISTED: "That address isn't on the server's test allowlist. Ask the backend team to add it.",
+  TEST_EMAIL_RATE_LIMITED: "Too many test emails for this template. Wait a minute and try again.",
+  TEST_EMAIL_CONFIRMATION_REQUIRED: "Tick the confirmation box to send a test email.",
+  TEST_EMAIL_SINGLE_VALID_RECIPIENT_REQUIRED: "Enter one valid email address.",
+  TEST_EMAIL_CHANNEL_UNSUPPORTED: "Test emails are only available for email templates.",
+  TARGET_ENVIRONMENT_REQUIRED: "Enter the server environment name to import.",
+  TARGET_ENVIRONMENT_MISMATCH: "The environment name doesn't match the server. Nothing was imported.",
+  TRUSTED_ENVIRONMENT_REQUIRED: "The server's environment isn't configured, so imports are blocked.",
+  IMPORT_ACTOR_REQUIRED: "Your session could not be identified. Sign in again and retry.",
+  IMPORT_SERVICE_NOT_CONFIGURED: "Import isn't set up on this server.",
+  STALE_IMPORT_PLAN: "Templates changed since the dry run. Run the dry run again, then import.",
+  STALE_IMPORT_PLAN_EXECUTION_CONFLICT: "Some templates changed during the import. Run the dry run again and review.",
 };
+
+/** Auth / invitation templates (CanonicalTemplateSensitivityRegistry.IsProtectedTemplate). */
+export const isProtectedTemplate = (code: string) => code.startsWith("AUTH_") || code === "COMPANY_INVITATION";
+
+/** NotificationTemplateService.IsFinanciallySensitiveTemplate. */
+export const isFinancialTemplate = (code: string) => ["FINANCE_", "BUYER_PAYMENT_", "BUYER_REFUND_", "SELLER_PAYOUT_"].some((p) => code.startsWith(p));
+
+/**
+ * Handoff v1.0 §22–23: protected and financial templates always need a second admin's approval. An ordinary template
+ * whose draft the server already reports as activation-ready (simplified workflow) skips the approval step.
+ */
+export function approvalRequired(code: string, activationReady: boolean | undefined): boolean {
+  if (isProtectedTemplate(code) || isFinancialTemplate(code)) return true;
+  return activationReady !== true;
+}
 
 export function templateErrorCode(error: unknown): string | undefined {
   return isApiError(error) ? error.code : undefined;
@@ -106,3 +137,10 @@ export function templateErrorMessage(error: unknown): string {
   if (code && code in MESSAGES) return MESSAGES[code as NotificationTemplateErrorCode];
   return getErrorMessage(error);
 }
+
+/** Plain-language text for a server code (e.g. activationBlockerCode); falls back to the code itself. */
+export function templateCodeMessage(code: string): string {
+  return code in MESSAGES ? MESSAGES[code as NotificationTemplateErrorCode] : humanizeCode(code);
+}
+
+const humanizeCode = (c: string) => c.charAt(0) + c.slice(1).toLowerCase().replace(/_/g, " ") + ".";

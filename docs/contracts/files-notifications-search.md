@@ -136,7 +136,12 @@ Contracts: `Contracts/NotificationTemplates/Requests.cs`, `Responses.cs`; TS: `s
 - `POST .../versions/{id}/revoke` — `.revoke`. `{ expectedVersion, reason }` (reason required). Any status except REVOKED. Permanent.
 - `POST .../versions/restore` — `.create`. `{ sourceVersionId }`; ACTIVE/RETIRED only; 409 if a draft exists or source revoked.
 - Activate now also returns 403 `TEMPLATE_ACTIVATION_DISABLED` (server flag off by default) and 409 readiness blockers.
-- Not integrated: `POST .../test-email` (`.test-email`, disabled by default) and `POST /import` (`.import`, operational import needing owner approval).
+- v1.0 handoff (30 Nov, backend `8307ef2`, `docs/frontend-handoff/email-management/STOCKOUT_EMAIL_MANAGEMENT_FRONTEND_HANDOFF_v1.0.md`):
+  - Summary adds `templateReady`, `contractReady`, `businessTriggerConnected`, `enabled` (shown as four separate badges).
+  - `GET .../{code}/{channel}/deliveries?page&pageSize&status` — `.view`. `EmailDeliveryHistoryListResponse`; `deliveryStatus` normalised. No retry endpoint → no retry button.
+  - `POST .../test-email` — `.test-email`. `{ versionId, recipientEmail, confirmSyntheticTest: true }`; 403 `TEST_EMAIL_DISABLED` / `..._NOT_ALLOWLISTED`, 429 rate limit.
+  - `POST /import` — `.import`. Dry run first; execute with `confirmExecution`, `targetEnvironment` and the dry run's `planFingerprint` (fingerprint includes the environment, so the console asks for it before the dry run). `DraftImportItemResult.action` is a number (enum, no string converter).
+  - Approval: protected (`AUTH_*`, `COMPANY_INVITATION`) and financial (`FINANCE_`, `BUYER_PAYMENT_`, `BUYER_REFUND_`, `SELLER_PAYOUT_`) templates always show Approve; ordinary templates hide it when the detail GET reports `activationReady` (simplified workflow).
 
 ## C. Search & Discovery — `/api/v1/search/*`
 

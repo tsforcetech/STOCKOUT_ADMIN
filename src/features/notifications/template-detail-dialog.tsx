@@ -1,7 +1,7 @@
 import * as React from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowCounterClockwiseIcon, CheckCircleIcon, CopySimpleIcon, PencilSimpleIcon, ProhibitIcon, SealCheckIcon, XCircleIcon } from "@phosphor-icons/react";
+import { ArrowCounterClockwiseIcon, CheckCircleIcon, CopySimpleIcon, PencilSimpleIcon, PaperPlaneTiltIcon, ProhibitIcon, SealCheckIcon, XCircleIcon } from "@phosphor-icons/react";
 import { Dialog, DialogContent, ConfirmDialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/misc";
@@ -19,9 +19,10 @@ import type { NotificationTemplateSummaryResponse, NotificationTemplateVersionRe
 import { PERMISSIONS as P } from "@/api/types/user-organization";
 import { formatUtcDateTime } from "@/features/team/utc";
 import { templateKeys, useTemplateVersionsQuery } from "./queries";
-import { CHANNEL_LABEL, templateErrorCode, templateErrorMessage } from "./template-rules";
+import { approvalRequired, CHANNEL_LABEL, templateCodeMessage, isFinancialTemplate, isProtectedTemplate, templateErrorCode, templateErrorMessage } from "./template-rules";
+import { TestEmailDialog } from "./template-tools";
 import { TemplateFormDialog, type TemplateFormTarget } from "./template-form-dialog";
-import { ApprovalBadge, approvalState, TemplateAudit, TemplateCompare, TemplatePreview } from "./template-governance";
+import { ApprovalBadge, approvalState, ReadinessStrip, TemplateAudit, TemplateCompare, TemplateDeliveries, TemplatePreview } from "./template-governance";
 
 type Transition = { kind: "activate" | "retire" | "approve" | "restore"; version: NotificationTemplateVersionResponse } | null;
 
@@ -120,6 +121,15 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
     },
   });
   const [tab, setTab] = React.useState("content");
+  const [testTarget, setTestTarget] = React.useState<NotificationTemplateVersionResponse | null>(null);
+  /** Detail GET: exact-draft readiness (activationReady / blocker) and the four readiness dimensions. */
+  const detail = useQuery({
+    queryKey: [...templateKeys.all, "detail", code, channel],
+    queryFn: ({ signal }) => notificationTemplatesService.get(code, channel, signal),
+    enabled: template !== null && Boolean(code && channel),
+  });
+  const info = detail.data ?? template;
+  const needsApproval = approvalRequired(code, detail.data?.activationReady);
 
   const activeVersion = list.find((v) => v.status === "ACTIVE");
 
@@ -131,6 +141,15 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
           title={<span className="font-mono">{code}</span>}
           description={template ? `${CHANNEL_LABEL[template.channel] ?? template.channel} · ${humanize(template.purpose)} · created ${formatUtcDateTime(template.createdAtUtc)}` : undefined}
         >
+          {info && (
+            <div className="mb-4 space-y-2">
+              <ReadinessStrip summary={info} />
+              {(isProtectedTemplate(code) || isFinancialTemplate(code)) && (
+                <p className="text-xs text-muted-foreground">{isProtectedTemplate(code) ? "Sign-in / invitation" : "Payment"} template: a second admin must approve every new version before it can go live.</p>
+              )}
+              {detail.data?.activationBlockerCode && <p className="text-xs text-muted-foreground">Can't go live yet: {templateCodeMessage(detail.data.activationBlockerCode)}</p>}
+            </div>
+          )}
           <div className="mb-4 flex flex-wrap gap-2">
             {can(P.NOTIFICATION_TEMPLATES_CREATE) && (
               <Button
@@ -190,7 +209,7 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
                         <CheckCircleIcon /> Activate
                       </Button>
                     )}
-                    {selected.status === "DRAFT" && can(P.NOTIFICATION_TEMPLATES_APPROVE) && approvalState(selected) !== "approved" && (
+                    {selected.status === "DRAFT" && needsApproval && can(P.NOTIFICATION_TEMPLATES_APPROVE) && approvalState(selected) !== "approved" && (
                       <Button variant="secondary" size="sm" onClick={() => setTransition({ kind: "approve", version: selected })}>
                         <SealCheckIcon /> Approve
                       </Button>
@@ -209,6 +228,11 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
                         onClick={() => setTransition({ kind: "restore", version: selected })}
                       >
                         <ArrowCounterClockwiseIcon /> Restore as draft
+                      </Button>
+                    )}
+                    {selected.status !== "REVOKED" && channel === "EMAIL" && can(P.NOTIFICATION_TEMPLATES_TEST_EMAIL) && (
+                      <Button variant="secondary" size="sm" onClick={() => setTestTarget(selected)}>
+                        <PaperPlaneTiltIcon /> Send test email
                       </Button>
                     )}
                     {selected.status !== "REVOKED" && can(P.NOTIFICATION_TEMPLATES_REVOKE) && (
@@ -231,6 +255,7 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
                       <TabsTrigger value="content">Content</TabsTrigger>
                       <TabsTrigger value="preview">Preview</TabsTrigger>
                       <TabsTrigger value="compare">Compare</TabsTrigger>
+                      {channel === "EMAIL" && <TabsTrigger value="deliveries">Deliveries</TabsTrigger>}
                       <TabsTrigger value="history">History</TabsTrigger>
                     </TabsList>
                     <TabsContent value="preview" className="pt-4">
@@ -238,6 +263,9 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
                     </TabsContent>
                     <TabsContent value="compare" className="pt-4">
                       {tab === "compare" && <TemplateCompare key={code + channel} code={code} channel={channel} versions={list} />}
+                    </TabsContent>
+                    <TabsContent value="deliveries" className="pt-4">
+                      {tab === "deliveries" && <TemplateDeliveries code={code} channel={channel} />}
                     </TabsContent>
                     <TabsContent value="history" className="pt-4">
                       {tab === "history" && <TemplateAudit code={code} channel={channel} />}
@@ -288,6 +316,7 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
         </DialogContent>
       </Dialog>
 
+      <TestEmailDialog code={code} channel={channel} version={testTarget} onOpenChange={(o) => !o && setTestTarget(null)} />
       <TemplateFormDialog target={formTarget} onOpenChange={(o) => !o && setFormTarget(null)} />
       <ConfirmDialog
         open={transition !== null}

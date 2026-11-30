@@ -1,6 +1,14 @@
 import { http } from "@/lib/api/client";
 import { unwrapData } from "@/lib/api/envelope";
 import type {
+  DraftImportEnvelope,
+  DraftImportReport,
+  EmailDeliveryHistoryEnvelope,
+  EmailDeliveryHistoryListResponse,
+  ImportNotificationTemplateDraftsRequest,
+  SendSyntheticTestEmailRequest,
+  SyntheticTestEmailEnvelope,
+  SyntheticTestEmailResponse,
   NotificationTemplateApproval,
   NotificationTemplateApprovalEnvelope,
   NotificationTemplateAuditEnvelope,
@@ -126,4 +134,17 @@ export const notificationTemplatesService = {
     unwrapData<NotificationTemplateVersionTransition>(
       await http.post<NotificationTemplateTransitionEnvelope>(`${templatePath(templateCode, channel)}/versions/restore`, { sourceVersionId }),
     ),
+
+  /** Email delivery attempts for this template, newest first. status filters on the normalised value. No retry endpoint exists. */
+  deliveries: async (templateCode: string, channel: string, page = 1, pageSize = 20, status?: string, signal?: AbortSignal) =>
+    unwrapData<EmailDeliveryHistoryListResponse>(
+      await http.get<EmailDeliveryHistoryEnvelope>(`${templatePath(templateCode, channel)}/deliveries`, { signal, query: { page, pageSize, status: status || undefined } }),
+    ),
+
+  /** Sends ONE synthetic email to an allowlisted address (server flag TestEmailEnabled, rate-limited). */
+  testEmail: async (templateCode: string, channel: string, body: SendSyntheticTestEmailRequest) =>
+    unwrapData<SyntheticTestEmailResponse>(await http.post<SyntheticTestEmailEnvelope>(`${templatePath(templateCode, channel)}/test-email`, body)),
+
+  /** Draft-only import. dryRun first; executing needs confirmExecution, the server environment name and the dry run's planFingerprint. */
+  importDrafts: async (body: ImportNotificationTemplateDraftsRequest) => unwrapData<DraftImportReport>(await http.post<DraftImportEnvelope>(`${BASE}/import`, body)),
 };

@@ -163,15 +163,36 @@ export function TemplateFormDialog({ target, onOpenChange, onCreated }: { target
       .forEach((name) => params.append({ name, dataType: "STRING", isRequired: true, description: "" }));
   };
 
+  /** Click-to-insert: the last content field the admin was in, at the cursor. */
+  const lastField = React.useRef<{ field: ContentField; el: HTMLInputElement | HTMLTextAreaElement } | null>(null);
+  const insertPlaceholder = (name: string) => {
+    const target = lastField.current ?? null;
+    const field: ContentField = target?.field ?? (rule.forbidden.includes("bodyHtml") ? "bodyText" : "bodyHtml");
+    const token = `{{${name}}}`;
+    const current = form.getValues(field) ?? "";
+    const el = target?.el;
+    const start = el?.selectionStart ?? current.length;
+    const end = el?.selectionEnd ?? current.length;
+    form.setValue(field, current.slice(0, start) + token + current.slice(end), { shouldDirty: true });
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(start + token.length, start + token.length);
+    });
+  };
+
   const contentField = (field: ContentField, multiline: boolean) => {
     if (rule.forbidden.includes(field)) return null;
     const required = rule.required.includes(field);
+    const reg = form.register(field);
+    const track = (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => (lastField.current = { field, el: e.currentTarget });
     return (
       <FormField key={field} label={`${FIELD_LABEL[field]}${required ? "" : " (optional)"}`} htmlFor={`tpl-${field}`} required={required} error={errors[field]?.message}>
-        {multiline ? <Textarea rows={field === "bodyHtml" ? 6 : 4} className="font-mono text-xs" {...form.register(field)} /> : <Input {...form.register(field)} />}
+        {multiline ? <Textarea id={`tpl-${field}`} rows={field === "bodyHtml" ? 6 : 4} className="font-mono text-xs" {...reg} onFocus={track} /> : <Input id={`tpl-${field}`} {...reg} onFocus={track} />}
       </FormField>
     );
   };
+  const declaredParams = form.watch("parameters").filter((p) => PARAM_NAME_RE.test(p.name.trim()));
 
   return (
     <Dialog open={target !== null} onOpenChange={(o) => !save.isPending && onOpenChange(o)}>
@@ -229,11 +250,44 @@ export function TemplateFormDialog({ target, onOpenChange, onCreated }: { target
             </FormField>
           </div>
           <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">{rule.note} Use {"{{parameterName}}"} placeholders; each must be declared below.</p>
-          <div className="space-y-4">
-            {contentField("subject", false)}
-            {contentField("title", false)}
-            {contentField("bodyText", true)}
-            {contentField("bodyHtml", true)}
+          <div className="grid gap-4 lg:grid-cols-[1fr_220px]">
+            <div className="min-w-0 space-y-4">
+              {contentField("subject", false)}
+              {contentField("title", false)}
+              {contentField("bodyText", true)}
+              {contentField("bodyHtml", true)}
+            </div>
+            <aside aria-label="Insert a placeholder" className="rounded-md border border-border p-3 lg:self-start">
+              <p className="text-xs font-medium text-foreground">Insert a placeholder</p>
+              <p className="mt-0.5 text-[11px] text-muted-foreground">Click to insert at the cursor in the field you were last in.</p>
+              {declaredParams.length ? (
+                <ul className="mt-2 space-y-1">
+                  {declaredParams.map((p) => {
+                    const sens = keptSecurity.get(p.name.trim().toLowerCase())?.sensitivity;
+                    return (
+                      <li key={p.name}>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => insertPlaceholder(p.name.trim())}
+                          className="w-full cursor-pointer rounded px-2 py-1 text-left hover:bg-surface-muted"
+                          aria-label={`Insert {{${p.name.trim()}}}`}
+                        >
+                          <span className="block font-mono text-xs text-foreground">{`{{${p.name.trim()}}}`}</span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {humanize(p.dataType).toLowerCase()}
+                            {p.isRequired ? " · required" : ""}
+                            {sens && sens !== "ORDINARY" ? ` · ${humanize(sens).toLowerCase()}` : ""}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="mt-2 text-xs text-muted-foreground">Add parameters below first.</p>
+              )}
+            </aside>
           </div>
 
           <fieldset className="space-y-3">

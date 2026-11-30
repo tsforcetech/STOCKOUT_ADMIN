@@ -70,6 +70,6 @@ Severity-ordered; details and file:line citations in `docs/contracts/`.
 
 * Figma raster assets (logo, login photo) still need exporting to `src/assets/brand/` — text wordmark meanwhile.
 * No global data search: no backend API. (Notification bell + Inbox added 26 Nov.)
-* Notification templates (29 Nov, EMAIL-08): preview in a sandboxed iframe, server check, approve, revoke, restore as draft, compare versions, history. Synthetic test email and bulk import are not in the console (server-disabled / owner-approval operations).
+* Notification templates (29 Nov, EMAIL-08): preview in a sandboxed iframe, server check, approve, revoke, restore as draft, compare versions, history. 30 Nov (handoff v1.0): readiness badges, delivery history, synthetic test email, controlled draft import, click-to-insert placeholders, plain-text preview; approval only where the server requires it.
 * Refresh token persists in `sessionStorage` (backend issues body tokens, no HttpOnly cookie). Moving to an
   HttpOnly refresh cookie on the backend would remove browser token exposure; only `token-store.ts` changes.

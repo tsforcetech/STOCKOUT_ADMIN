@@ -1,6 +1,6 @@
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { BellIcon, PlusIcon } from "@phosphor-icons/react";
+import { BellIcon, PlusIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/common/page-header";
 import { SectionCard, Toolbar, RefreshButton } from "@/components/common/section-card";
 import { EntityCell } from "@/components/common/entity-cell";
@@ -20,12 +20,16 @@ import { useTemplatesQuery } from "./queries";
 import { CHANNEL_LABEL, CHANNELS, PURPOSES, STATUSES } from "./template-rules";
 import { TemplateDetailDialog } from "./template-detail-dialog";
 import { TemplateFormDialog, type TemplateFormTarget } from "./template-form-dialog";
+import { ReadinessStrip } from "./template-governance";
+import { ImportDraftsDialog } from "./template-tools";
+import { StatusBadge } from "@/components/common/status-badge";
 
 function TemplatesContent() {
   const { can } = useAccess();
   const [state, setState] = useUrlState({ page: 1, pageSize: 20, search: "", channel: "", purpose: "", status: "" });
   const [detail, setDetail] = React.useState<NotificationTemplateSummaryResponse | null>(null);
   const [formTarget, setFormTarget] = React.useState<TemplateFormTarget | null>(null);
+  const [importOpen, setImportOpen] = React.useState(false);
 
   const listQuery = React.useMemo<NotificationTemplateListQuery>(
     () => ({
@@ -48,16 +52,18 @@ function TemplatesContent() {
       { id: "purpose", header: "Purpose", cell: ({ row }) => humanize(row.original.purpose) },
       {
         id: "active",
-        header: "Active version",
+        header: "Live",
         cell: ({ row }) =>
-          row.original.activeVersionNumber !== null ? (
+          row.original.enabled || row.original.activeVersionNumber !== null ? (
             <Badge tone="success" dot>
-              v{row.original.activeVersionNumber}
+              Enabled · v{row.original.activeVersionNumber}
             </Badge>
           ) : (
-            <span className="text-muted-foreground">None</span>
+            <Badge>Disabled</Badge>
           ),
       },
+      { id: "readiness", header: "Readiness", cell: ({ row }) => <ReadinessStrip summary={row.original} compact /> },
+      { id: "latest", header: "Latest", cell: ({ row }) => (row.original.latestStatus ? <StatusBadge value={row.original.latestStatus} /> : "–") },
       {
         id: "draft",
         header: "Draft",
@@ -76,11 +82,18 @@ function TemplatesContent() {
         title="Notifications"
         description="Manage notification templates per channel: draft, preview, approve, activate, retire and revoke versions."
         actions={
-          can(P.NOTIFICATION_TEMPLATES_CREATE) && (
-            <Button variant="action" onClick={() => setFormTarget({ mode: "create" })}>
-              Create template <PlusIcon />
-            </Button>
-          )
+          <>
+            {can(P.NOTIFICATION_TEMPLATES_IMPORT) && (
+              <Button variant="secondary" onClick={() => setImportOpen(true)}>
+                <UploadSimpleIcon /> Import drafts
+              </Button>
+            )}
+            {can(P.NOTIFICATION_TEMPLATES_CREATE) && (
+              <Button variant="action" onClick={() => setFormTarget({ mode: "create" })}>
+                Create template <PlusIcon />
+              </Button>
+            )}
+          </>
         }
       />
       <SectionCard>
@@ -141,6 +154,7 @@ function TemplatesContent() {
         </p>
       </SectionCard>
 
+      <ImportDraftsDialog open={importOpen} onOpenChange={setImportOpen} />
       <TemplateDetailDialog template={detail} onOpenChange={(o) => !o && setDetail(null)} />
       <TemplateFormDialog
         target={formTarget}
