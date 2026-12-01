@@ -199,6 +199,10 @@ export interface AdminOrderDetailDto {
 
 /** C# AdminSubOrderDeliveryPricingBreakdownDto. */
 export interface AdminSubOrderDeliveryPricingBreakdownDto {
+  deliveryQuoteId?: string | null;
+  selectedVehicleType?: string | null;
+  selectedVehicleId?: number | null;
+  providerFareFils?: number | null;
   subOrderId: string;
   subOrderNumber: string;
   sellerOrganizationId: string;
@@ -218,6 +222,12 @@ export interface AdminSubOrderDeliveryPricingBreakdownDto {
 
 /** C# AdminDeliveryPricingBreakdownDto. */
 export interface AdminDeliveryPricingBreakdownDto {
+  /** Porter fields (pricing handoff v1.1). */
+  deliveryQuoteId?: string | null;
+  selectedVehicleType?: string | null;
+  selectedVehicleId?: number | null;
+  /** Porter fare in fils (AED × 100). */
+  providerFareFils?: number | null;
   deliveryProvider: string | null;
   providerQuoteReference: string | null;
   providerDeliveryCharge: number | null;

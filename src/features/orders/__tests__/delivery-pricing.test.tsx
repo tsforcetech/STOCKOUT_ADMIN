@@ -21,4 +21,12 @@ describe("admin delivery pricing breakdown (delivery pricing handoff 30 Nov)", (
     const { container } = render(<DeliveryPricing b={{ ...b, providerDeliveryCharge: null, customerDeliveryCharge: null }} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("shows the Porter vehicle, fare in fils and each seller's shipment", () => {
+    const sub = (n: string, provider: number, markup: number, customer: number) => ({ subOrderId: n, subOrderNumber: n, sellerOrganizationId: "s", deliveryMode: "PLATFORM_ARRANGED_DELIVERY", fulfillmentMethod: "StockoutDelivery", deliveryProvider: "PORTER", providerQuoteReference: null, providerDeliveryCharge: provider, stockoutMarkupPercent: 10, stockoutMarkupAmount: markup, customerDeliveryCharge: customer, deliveryFeeSubtotal: 0, deliveryVatAmount: 0, quoteTimestampUtc: null, quoteExpiresAtUtc: null, selectedVehicleType: "Car" });
+    render(<DeliveryPricing b={{ ...b, deliveryProvider: "PORTER", selectedVehicleType: "Pickup 1Ton", providerFareFils: 7138, subOrders: [sub("SO-1-S1", 50, 5, 55), sub("SO-1-S2", 80, 8, 88)] }} />);
+    expect(screen.getByText(/Pickup 1Ton/)).toBeInTheDocument();
+    expect(screen.getByText(/7,138 fils/)).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Delivery per seller shipment" })).toHaveTextContent("SO-1-S2");
+  });
 });

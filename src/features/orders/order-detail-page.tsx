@@ -307,17 +307,43 @@ export function DeliveryPricing({ b }: { b: AdminDeliveryPricingBreakdownDto }) 
     <section aria-label="Delivery pricing" className="mt-4 rounded-lg border border-border p-3">
       <p className="text-sm font-medium text-foreground">
         Delivery pricing{b.deliveryProvider && b.deliveryProvider !== "NONE" ? ` · ${b.deliveryProvider}` : ""}
+        {b.selectedVehicleType ? ` · ${b.selectedVehicleType}` : ""}
         {b.providerQuoteReference ? <span className="font-normal text-muted-foreground"> · quote {b.providerQuoteReference}</span> : null}
       </p>
       <DetailList
         columns={2}
         items={[
-          { label: "Provider charge", value: money(b.providerDeliveryCharge) },
+          { label: b.providerFareFils != null ? `Provider charge (${formatNumber(b.providerFareFils)} fils)` : "Provider charge", value: money(b.providerDeliveryCharge) },
           { label: `StockOut markup${b.stockoutMarkupPercent != null ? ` (${formatNumber(b.stockoutMarkupPercent)}%)` : ""}`, value: money(b.stockoutMarkupAmount) },
           { label: "Buyer pays (incl. VAT)", value: <span className="font-bold">{money(b.customerDeliveryCharge ?? b.totalDeliveryGrossAmount)}</span> },
           { label: "Of which VAT", value: money(b.deliveryVatAmount) },
         ]}
       />
+      {b.subOrders.length > 1 && (
+        <table className="mt-3 w-full text-left text-xs">
+          <caption className="sr-only">Delivery per seller shipment</caption>
+          <thead className="text-muted-foreground">
+            <tr>
+              <th className="py-1 font-medium">Shipment</th>
+              <th className="py-1 font-medium">Vehicle</th>
+              <th className="py-1 text-right font-medium">Provider</th>
+              <th className="py-1 text-right font-medium">Markup</th>
+              <th className="py-1 text-right font-medium">Buyer pays</th>
+            </tr>
+          </thead>
+          <tbody>
+            {b.subOrders.map((s) => (
+              <tr key={s.subOrderId} className="border-t border-border">
+                <td className="py-1 font-mono">{s.subOrderNumber}</td>
+                <td className="py-1">{s.selectedVehicleType ?? (s.deliveryMode === "SELF_COLLECTION" ? "Self-pickup" : "—")}</td>
+                <td className="py-1 text-right">{money(s.providerDeliveryCharge)}</td>
+                <td className="py-1 text-right">{money(s.stockoutMarkupAmount)}</td>
+                <td className="py-1 text-right font-medium">{money(s.customerDeliveryCharge ?? s.deliveryFeeSubtotal + s.deliveryVatAmount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <p className="mt-2 text-xs text-muted-foreground">Admin only. Buyers and sellers see just the delivery charge.</p>
     </section>
   );
