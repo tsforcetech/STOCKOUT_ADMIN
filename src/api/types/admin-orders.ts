@@ -193,6 +193,8 @@ export interface AdminOrderDetailDto {
   claims: unknown[];
   escalations: unknown[];
   acceptanceEvents: unknown[];
+  /** Porter bookings, one per shipment (PORTER-BOOKING-01). */
+  deliveryBookings?: AdminShipmentBookingDto[];
   /** Dynamic delivery pricing (handoff 30 Nov). Admin only: provider cost and StockOut markup. Null on older orders. */
   deliveryPricingBreakdown?: AdminDeliveryPricingBreakdownDto | null;
 }
@@ -307,4 +309,107 @@ export interface AdminCancelResponse {
   isIdempotentReplay: boolean;
   code: string;
   message: string;
+}
+
+/** C# AdminShipmentBookingDto (PORTER-BOOKING-01 / PORTER-TRACKING-01): full booking diagnostics, admin only. */
+export interface AdminShipmentBookingDto {
+  bookingId: string;
+  orderId: string;
+  subOrderId: string;
+  shipmentId: string;
+  providerName: string;
+  environmentName: string | null;
+  providerRequestId: string;
+  /** Porter CRN. */
+  providerOrderId: string | null;
+  bookingStatus: string;
+  previousBookingStatus: string | null;
+  /** NEVER_SUBMITTED | UNCERTAIN_SUBMISSION | DEFINITIVELY_REJECTED | PROVIDER_CONFIRMED */
+  providerSubmissionState: string;
+  lastProviderHttpStatusCode: number | null;
+  providerStatus: string | null;
+  selectedVehicleId: number | null;
+  selectedVehicleType: string | null;
+  estimatedPickupTimeUtc: string | null;
+  driverName: string | null;
+  driverVehicleNumber: string | null;
+  driverVehicleType: string | null;
+  driverAssignedAtUtc: string | null;
+  physicalCollectionAtUtc: string | null;
+  physicalCollectionEvidenceSource: string | null;
+  deliveryCompletedAtUtc: string | null;
+  deliveryCompletionEvidenceSource: string | null;
+  originalQuotedProviderAmount: number | null;
+  bookedEstimatedProviderFare: number | null;
+  bookedProviderFareFils: number | null;
+  finalActualProviderFare: number | null;
+  finalActualProviderFareFils: number | null;
+  currency: string;
+  originalCustomerDeliveryCharge: number | null;
+  originalStockoutMarkup: number | null;
+  fareVariance: number | null;
+  actualVsBookedFareVariance: number | null;
+  actualVsQuotedFareVariance: number | null;
+  fareEvidenceSource: string | null;
+  fareReconciliationStatus: string | null;
+  fareReconciledAtUtc: string | null;
+  webhookApproximateActualFareAed: number | null;
+  trackingUrl: string | null;
+  bookingConfirmedAtUtc: string | null;
+  lastProviderEventType: string | null;
+  lastProviderEventAtUtc: string | null;
+  lastSuccessfulTrackAtUtc: string | null;
+  nextReconciliationAtUtc: string | null;
+  consecutiveReconciliationFailures: number;
+  reconciliationStatus: string | null;
+  pendingReconciliationReason: string | null;
+  isRetryExhausted: boolean;
+  requiresManualReconciliation: boolean;
+  manualReconciliationReason: string | null;
+  attemptCount: number;
+  latestAttemptAtUtc: string | null;
+  nextRetryAtUtc: string | null;
+  lastErrorCode: string | null;
+  lastErrorMessage: string | null;
+  cancellationRequestedAtUtc: string | null;
+  carrierCancellationStatus: string | null;
+  carrierCancelledAtUtc: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+/** C# AdminOrderDeliveryBookingsResponseDto. */
+export interface AdminOrderDeliveryBookingsResponseDto {
+  orderId: string;
+  bookings: AdminShipmentBookingDto[];
+}
+
+/** C# AdminShipmentLifecycleEventDto (GET .../delivery-timeline). */
+export interface AdminShipmentLifecycleEventDto {
+  lifecycleEventId: string;
+  bookingId: string;
+  orderId: string;
+  subOrderId: string;
+  providerOrderId: string | null;
+  eventSource: string;
+  eventType: string;
+  providerStatus: string | null;
+  driverName: string | null;
+  driverVehicleNumber: string | null;
+  driverMobileMasked: string | null;
+  providerEventAtUtc: string | null;
+  observedAtUtc: string;
+  notes: string | null;
+}
+
+/** C# AdminRetryDeliveryBookingResponseDto. */
+export interface AdminRetryDeliveryBookingResponseDto {
+  bookingId: string;
+  orderId: string;
+  subOrderId: string;
+  providerRequestId: string;
+  bookingStatus: string;
+  code: string;
+  message: string;
+  booking: AdminShipmentBookingDto | null;
 }

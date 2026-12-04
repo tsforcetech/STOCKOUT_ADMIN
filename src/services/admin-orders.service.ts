@@ -1,5 +1,9 @@
 import { http } from "@/lib/api/client";
 import type {
+  AdminOrderDeliveryBookingsResponseDto,
+  AdminRetryDeliveryBookingResponseDto,
+  AdminShipmentBookingDto,
+  AdminShipmentLifecycleEventDto,
   AdminCancelResponse,
   AdminOrderDetailDto,
   AdminOrderListItemDto,
@@ -27,6 +31,15 @@ export const adminOrdersService = {
       query: { page: q.page, pageSize: q.pageSize, status: opt(q.status), paymentStatus: opt(q.paymentStatus), sellerOrganizationId: opt(q.sellerOrganizationId), buyerOrganizationId: opt(q.buyerOrganizationId), fromUtc: opt(q.fromUtc), toUtc: opt(q.toUtc), q: opt(q.q) },
     }),
   detail: (id: string, signal?: AbortSignal) => http.get<AdminOrderDetailDto>(`${orders}/${seg(id)}`, { signal }),
+  /** Porter bookings per shipment (PORTER-BOOKING-01). */
+  deliveryBookings: (id: string, signal?: AbortSignal) => http.get<AdminOrderDeliveryBookingsResponseDto>(`${orders}/${seg(id)}/delivery-bookings`, { signal }),
+  /** Porter webhook / track events, oldest first (PORTER-TRACKING-01). */
+  deliveryTimeline: (id: string, signal?: AbortSignal) => http.get<AdminShipmentLifecycleEventDto[]>(`${orders}/${seg(id)}/delivery-timeline`, { signal }),
+  /** Re-queues a failed booking with the SAME providerRequestId (never a duplicate booking). */
+  retryBooking: (subOrderId: string) => http.post<AdminRetryDeliveryBookingResponseDto>(`${orders}/suborders/${seg(subOrderId)}/delivery-booking/retry`),
+  /** Schedules a rate-limited Porter Track Order check; needs a CRN. */
+  reconcileBooking: (subOrderId: string, reason: string) =>
+    http.post<AdminShipmentBookingDto>(`${orders}/suborders/${seg(subOrderId)}/delivery-booking/reconcile`, undefined, { query: { reason } }),
   timeline: (id: string, signal?: AbortSignal) => http.get<AdminOrderTimelineDto>(`${orders}/${seg(id)}/timeline`, { signal }),
   cancelOrder: (id: string, body: { reason: string; idempotencyKey: string; expectedRowVersion: string }) =>
     http.post<AdminCancelResponse>(`${orders}/${seg(id)}/cancel`, body),

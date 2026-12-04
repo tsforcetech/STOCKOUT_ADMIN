@@ -14,6 +14,7 @@ import { ErrorState, PageSkeleton } from "@/components/feedback/states";
 import { isApiError } from "@/lib/api/errors";
 import { formatMoney, formatNumber, humanize } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
+import { DeliveryBookingsPanel } from "./delivery-bookings-panel";
 import type { AdminDeliveryPricingBreakdownDto, AdminOrderDetailDto, AdminSubOrderDto, AdminTimelineEventDto } from "@/api/types/admin-orders";
 import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
 import { Notice, PanelTitle, fmtUtc } from "@/features/listings/shared";
@@ -230,6 +231,11 @@ export default function OrderDetailPage() {
             />
             {d.deliveryPricingBreakdown && <DeliveryPricing b={d.deliveryPricingBreakdown} />}
           </SectionCard>
+          {!!d.deliveryBookings?.length && (
+            <SectionCard>
+              <DeliveryBookingsPanel orderId={o.orderId} bookings={d.deliveryBookings} />
+            </SectionCard>
+          )}
           <SectionCard>
             <PanelTitle title="Timeline" description="Only events the system recorded, oldest first." />
             {tl.isLoading ? <p className="text-sm text-muted-foreground">Loading…</p> : tl.error ? <ErrorState error={tl.error} onRetry={() => void tl.refetch()} /> : <Timeline events={tl.data?.events ?? []} />}
