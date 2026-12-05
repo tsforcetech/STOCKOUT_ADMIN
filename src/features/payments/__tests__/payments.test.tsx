@@ -43,7 +43,7 @@ describe("Payments & Payouts finance checks", () => {
     ]);
     renderWithApp(routes, "/payments");
     expect(await screen.findByText("Need attention")).toBeInTheDocument();
-    await userEvent.click(await screen.findByText("Acme Buyer"));
+    await userEvent.click(await screen.findByText("ORD-2001"));
     expect(await screen.findByText("Commission breakdown · ORD-2001")).toBeInTheDocument();
     expect(within(screen.getByRole("table", { name: "Sub-order commission" })).getByText("SO-2001-A")).toBeInTheDocument();
     expect(await screen.findByText("Not ready to capture")).toBeInTheDocument();

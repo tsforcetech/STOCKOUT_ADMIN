@@ -295,6 +295,7 @@ export default function PaymentsPage() {
     if (isGuid(s.order)) detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [s.order]);
 
+  const hasBuyerNames = !!list.data?.items.some((o) => o.buyerDisplayName || o.buyerEmail);
   const columns = React.useMemo<ColumnDef<AdminOrderListItemDto>[]>(
     () => [
       {
@@ -307,11 +308,9 @@ export default function PaymentsPage() {
           </div>
         ),
       },
-      {
-        header: "Buyer",
-        id: "buyer",
-        cell: ({ row }) => <span className="truncate">{row.original.buyerDisplayName || row.original.buyerEmail || "—"}</span>,
-      },
+      ...(hasBuyerNames
+        ? [{ header: "Buyer", id: "buyer", cell: ({ row }) => <span className="truncate">{row.original.buyerDisplayName || row.original.buyerEmail || "—"}</span> } as ColumnDef<AdminOrderListItemDto>]
+        : []),
       {
         header: "Sellers",
         id: "sellers",
@@ -353,7 +352,7 @@ export default function PaymentsPage() {
         ),
       },
     ],
-    [s.order],
+    [s.order, hasBuyerNames],
   );
 
   return (
@@ -387,7 +386,7 @@ export default function PaymentsPage() {
           { label: "Checkouts not completed", value: formatNumber(t.noOrder.length), icon: <ClockIcon />, loading, unavailable, hint: "Card authorised but no order placed" },
         ]}
       />
-      <Notice className="mb-4">Live captures, refunds and seller payouts are switched off. Everything here is a preview of what would happen; no money moves from this page.</Notice>
+      <Notice className="mb-4">Nothing on this page moves money. Every check is a preview of what would happen.</Notice>
       <SectionCard>
         <Toolbar
           left={<SearchInput value={s.q} onChange={(q) => set({ q, page: 1 })} placeholder="Order number, e.g. SO-10000001" label="Search orders" />}
