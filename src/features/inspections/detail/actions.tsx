@@ -135,12 +135,11 @@ function useEligibleInspectors(open: boolean) {
 
 function AssignDialog({ open, mode, inspection, onClose }: { open: boolean; mode: "assign" | "reassign"; inspection: InspectionDetailDto; onClose: () => void }) {
   const inspectors = useEligibleInspectors(open);
-  const [manual, setManual] = React.useState(false);
   const [userId, setUserId] = React.useState("");
   const [reasonCode, setReasonCode] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const [touched, setTouched] = React.useState(false);
-  const usePicker = !manual && !inspectors.error;
+  const usePicker = !inspectors.error;
 
   const mutation = useInspectionMutation(
     inspection,
@@ -219,13 +218,7 @@ function AssignDialog({ open, mode, inspection, onClose }: { open: boolean; mode
               <Input className="font-mono text-xs" value={userId} onChange={(e) => setUserId(e.target.value)} pattern={GUID_RE.source} autoComplete="off" />
             </FormField>
           )}
-          {inspectors.error ? (
-            <ApiErrorNotice error={inspectors.error} />
-          ) : (
-            <Button variant="link" size="sm" onClick={() => { setManual((m) => !m); setUserId(""); }}>
-              {manual ? "Pick from the inspector list" : "Enter a user ID instead"}
-            </Button>
-          )}
+          {inspectors.error && <ApiErrorNotice error={inspectors.error} />}
           {mode === "reassign" && (
             <>
               <FormField label="Reason code" htmlFor="reassign-reason" hint="Optional, up to 50 characters.">

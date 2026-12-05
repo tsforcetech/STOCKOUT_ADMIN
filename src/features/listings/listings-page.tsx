@@ -1,7 +1,8 @@
 import * as React from "react";
+import { CategoryFilter, SellerFilter } from "@/components/common/entity-pickers";
 import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
 import { useNavigate, useSearchParams } from "react-router";
-import { ArrowRightIcon, MagnifyingGlassIcon, PackageIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, PackageIcon, XIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/common/page-header";
 import { BulkBar, BulkButton, SectionCard, Toolbar, RefreshButton, RowAction } from "@/components/common/section-card";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -21,7 +22,7 @@ import { formatMoney, humanize } from "@/lib/utils/format";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { useModerationQueueQuery } from "./queries";
 import { BulkModerationDialog, type BulkTarget } from "./bulk-actions";
-import { GuidFilterInput, Notice, PersonText, ageSince, dateInputToUtc, fmtUtc, isGuid, shortId, useSellerNames } from "./shared";
+import { Notice, PersonText, ageSince, dateInputToUtc, fmtUtc, shortId, useSellerNames } from "./shared";
 
 export const reviewPath = (item: { listingId: string; listingVersionId: string }) => `/listings/${item.listingId}/versions/${item.listingVersionId}`;
 
@@ -35,7 +36,6 @@ function ReviewQueue() {
   const [bulkOpen, setBulkOpen] = React.useState(false);
   const [state, setState] = useUrlState(DEFAULTS);
   const sellerNames = useSellerNames();
-  const [jump, setJump] = React.useState({ listingId: "", versionId: "" });
 
   const query: ModerationQueueQuery = {
     page: state.page,
@@ -120,7 +120,6 @@ function ReviewQueue() {
       ]),
     );
 
-  const canJump = isGuid(jump.listingId) && isGuid(jump.versionId);
   const selected: BulkTarget[] = items
     .filter((i) => selection[i.listingVersionId])
     .map((i) => ({ listingId: i.listingId, versionId: i.listingVersionId, title: i.title, requiresPhysicalInspection: i.requiresPhysicalInspection }));
@@ -162,8 +161,8 @@ function ReviewQueue() {
           className="-mt-1"
           left={
             <>
-              <GuidFilterInput value={state.category} onChange={(category) => setState({ category }, { resetPage: true })} label="Category ID" placeholder="Filter by category ID" />
-              <GuidFilterInput value={state.seller} onChange={(seller) => setState({ seller }, { resetPage: true })} label="Seller ID" placeholder="Filter by seller ID" />
+              <CategoryFilter value={state.category} onChange={(category) => setState({ category }, { resetPage: true })} />
+              <SellerFilter value={state.seller} onChange={(seller) => setState({ seller }, { resetPage: true })} />
             </>
           }
         />
@@ -195,25 +194,10 @@ function ReviewQueue() {
           emptyTitle={hasFilters ? "No submissions match these filters" : "The moderation queue is empty"}
           emptyDescription={hasFilters ? "Clear or change the filters to see more." : "Listing versions appear here when sellers submit them for review."}
         />
-        <div className="mt-4 grid gap-3 lg:grid-cols-[1fr_auto]">
-          <Notice>
-            This queue holds versions currently <strong>under review</strong>, oldest first, with price and waiting time. Every other listing, including ones
-            ready to publish, is under <strong>All listings</strong>. You can also open a version by ID.
-          </Notice>
-          <form
-            className="flex flex-col gap-2 sm:flex-row sm:items-center"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (canJump) navigate(reviewPath({ listingId: jump.listingId.trim().toLowerCase(), listingVersionId: jump.versionId.trim().toLowerCase() }));
-            }}
-          >
-            <Input className="h-[38px] font-mono text-xs sm:w-56" placeholder="Listing ID" aria-label="Listing ID" value={jump.listingId} onChange={(e) => setJump((j) => ({ ...j, listingId: e.target.value }))} />
-            <Input className="h-[38px] font-mono text-xs sm:w-56" placeholder="Version ID" aria-label="Version ID" value={jump.versionId} onChange={(e) => setJump((j) => ({ ...j, versionId: e.target.value }))} />
-            <Button type="submit" variant="secondary" disabled={!canJump}>
-              <MagnifyingGlassIcon /> Open
-            </Button>
-          </form>
-        </div>
+        <Notice className="mt-4">
+          This queue holds versions currently <strong>under review</strong>, oldest first, with price and waiting time. Every other listing, including ones
+          ready to publish, is under <strong>All listings</strong>, where you can search by title or LST number.
+        </Notice>
       </SectionCard>
       <BulkModerationDialog mode="approve" targets={selected} open={bulkOpen} onOpenChange={setBulkOpen} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />
     </>

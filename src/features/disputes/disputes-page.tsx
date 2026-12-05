@@ -1,4 +1,5 @@
 import * as React from "react";
+import { LinkedFilterChip, SellerFilter } from "@/components/common/entity-pickers";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +15,7 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { PERMISSIONS as P } from "@/api/types/user-organization";
 import type { AdminInspectionDisputeDto, DisputeStatus, DisputeType } from "@/api/types/disputes";
 import { disputesService } from "@/services/disputes.service";
-import { GuidFilterInput, PersonText, fmtUtc, useSellerNames } from "@/features/listings/shared";
+import { PersonText, fmtUtc, useSellerNames } from "@/features/listings/shared";
 
 export const DISPUTE_STATUS_LABEL: Record<DisputeStatus, string> = { SUBMITTED: "Awaiting decision", APPROVED_FOR_REINSPECTION: "Re-inspection approved", REJECTED: "Rejected" };
 export const DISPUTE_TYPE_LABEL: Record<DisputeType, string> = { INSPECTION_APPEAL: "Inspection appeal", CORRECTION_DECLINE_DISPUTE: "Declined-correction dispute" };
@@ -82,8 +83,8 @@ function Content() {
           }
         />
         <div className="-mt-1 mb-4 grid gap-2 sm:grid-cols-2">
-          <GuidFilterInput value={s.seller} onChange={(seller) => set({ seller }, { resetPage: true })} label="Seller ID" placeholder="Seller ID" />
-          <GuidFilterInput value={s.listing} onChange={(listing) => set({ listing }, { resetPage: true })} label="Listing ID" placeholder="Listing ID" />
+          <SellerFilter value={s.seller} onChange={(seller) => set({ seller }, { resetPage: true })} />
+          <LinkedFilterChip label="Listing" value={s.listing} onClear={() => set({ listing: "" }, { resetPage: true })} />
         </div>
         <DataTable
           caption="Inspection disputes"

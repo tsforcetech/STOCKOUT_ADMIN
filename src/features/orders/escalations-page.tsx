@@ -1,4 +1,5 @@
 import * as React from "react";
+import { SellerFilter } from "@/components/common/entity-pickers";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +15,7 @@ import { useUrlState } from "@/hooks/use-url-state";
 import { formatNumber } from "@/lib/utils/format";
 import type { SellerSubOrderEscalationDto } from "@/api/types/order-escalations";
 import { escalationKeys, orderEscalationsService } from "@/services/order-escalations.service";
-import { GuidFilterInput, fmtUtc } from "@/features/listings/shared";
+import { fmtUtc } from "@/features/listings/shared";
 import { OrdersNav } from "./orders-page";
 
 export const RESOLUTION_LABEL: Record<string, string> = {
@@ -124,7 +125,7 @@ export default function EscalationsPage() {
           }
         />
         <div className="-mt-1 mb-4 grid gap-2 sm:grid-cols-2">
-          <GuidFilterInput value={s.seller} onChange={(seller) => set({ seller }, { resetPage: true })} label="Seller ID" placeholder="Filter by seller ID" />
+          <SellerFilter value={s.seller} onChange={(seller) => set({ seller }, { resetPage: true })} />
         </div>
         <DataTable
           caption="Order escalations"

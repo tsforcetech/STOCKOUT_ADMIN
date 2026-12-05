@@ -1,4 +1,5 @@
 import * as React from "react";
+import { LinkedFilterChip, SellerFilter } from "@/components/common/entity-pickers";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useNavigate } from "react-router";
 import { XIcon } from "@phosphor-icons/react";
@@ -12,7 +13,7 @@ import { RequirePermission } from "@/lib/auth/guards";
 import { useUrlState } from "@/hooks/use-url-state";
 import { PERMISSIONS as P } from "@/api/types/user-organization";
 import { CORRECTION_STATUSES, type AdminListingCorrectionDto, type CorrectionStatus } from "@/api/types/listing-corrections";
-import { GuidFilterInput, PersonText, fmtUtc, shortId, useSellerNames } from "@/features/listings/shared";
+import { PersonText, fmtUtc, shortId, useSellerNames } from "@/features/listings/shared";
 import { useCorrectionsQuery } from "./queries";
 import { CorrectionStatusBadge, FIELD_LABEL, STATUS_LABEL } from "./shared";
 
@@ -72,9 +73,9 @@ function CorrectionsContent() {
           }
         />
         <div className="-mt-1 mb-4 grid gap-2 sm:grid-cols-3">
-          <GuidFilterInput value={state.seller} onChange={(seller) => setState({ seller }, { resetPage: true })} label="Seller ID" placeholder="Seller ID" />
-          <GuidFilterInput value={state.listing} onChange={(listing) => setState({ listing }, { resetPage: true })} label="Listing ID" placeholder="Listing ID" />
-          <GuidFilterInput value={state.inspection} onChange={(inspection) => setState({ inspection }, { resetPage: true })} label="Inspection ID" placeholder="Inspection ID" />
+          <SellerFilter value={state.seller} onChange={(seller) => setState({ seller }, { resetPage: true })} />
+          <LinkedFilterChip label="Listing" value={state.listing} onClear={() => setState({ listing: "" }, { resetPage: true })} />
+          <LinkedFilterChip label="Inspection" value={state.inspection} onClear={() => setState({ inspection: "" }, { resetPage: true })} />
         </div>
         <DataTable
           caption="Listing corrections"
