@@ -1,5 +1,5 @@
 import type { Icon } from "@phosphor-icons/react";
-import {
+import { ReceiptIcon,
   WarningOctagonIcon,
   BellIcon,
   CalendarIcon,
@@ -102,6 +102,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Order escalations", to: "/orders/escalations", icon: WarningOctagonIcon },
       { label: "Delivery", to: "/delivery", icon: TruckIcon, unavailable: true },
       { label: "Payments & Payouts", to: "/payments", icon: WalletIcon },
+      { label: "Invoices", to: "/invoices", icon: ReceiptIcon },
       { label: "Green points", to: "/green-points", icon: LeafIcon, unavailable: true },
       { label: "Support & Disputes", to: "/support", icon: HeadsetIcon, unavailable: true },
     ],
