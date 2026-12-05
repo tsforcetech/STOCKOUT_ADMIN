@@ -294,6 +294,11 @@ export interface AdminPaymentAuthorizationDto {
   cancelledAtUtc: string | null;
   createdAtUtc: string;
   updatedAtUtc: string | null;
+  /** Present on the live API (5 Dec); optional so older responses still type-check. */
+  capturedAmount?: number;
+  refundedAmount?: number;
+  operatorActionRequired?: boolean;
+  isCapturedWithoutOrder?: boolean;
 }
 
 export interface AdminPaymentAuthorizationQuery {

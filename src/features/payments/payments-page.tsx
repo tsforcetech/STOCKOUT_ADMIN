@@ -1,8 +1,13 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircleIcon, MagnifyingGlassIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react";
+import type { ColumnDef } from "@tanstack/react-table";
+import { NavLink } from "react-router";
+import { CaretRightIcon, CheckCircleIcon, ClockIcon, CreditCardIcon, WarningCircleIcon, WarningIcon, XCircleIcon, XIcon } from "@phosphor-icons/react";
 import { PageHeader, DetailList } from "@/components/common/page-header";
-import { SectionCard } from "@/components/common/section-card";
+import { RefreshButton, SectionCard, Toolbar } from "@/components/common/section-card";
+import { StatCards } from "@/components/common/stat-cards";
+import { DataTable } from "@/components/tables/data-table";
+import { SearchInput } from "@/components/tables/table-toolbar";
 import { FormField } from "@/components/forms/form-field";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/misc";
@@ -10,9 +15,12 @@ import { Input, Textarea } from "@/components/ui/input";
 import { ErrorState } from "@/components/feedback/states";
 import { useUrlState } from "@/hooks/use-url-state";
 import { isApiError } from "@/lib/api/errors";
-import { formatMoney } from "@/lib/utils/format";
+import { formatMoney, formatNumber } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 import type { PaymentRefundEvaluationDto } from "@/api/types/financial";
+import type { AdminOrderListItemDto } from "@/api/types/admin-orders";
+import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
+import { friendlyDate, orderPayment } from "@/features/orders/order-list-helpers";
 import { financialKeys, financialService } from "@/services/financial.service";
 import { Notice, PanelTitle, fmtUtc, isGuid } from "@/features/listings/shared";
 
@@ -29,35 +37,12 @@ function Gated({ gated }: { gated: boolean }) {
   return gated ? <Badge tone="neutral">Live execution off</Badge> : <Badge tone="warning">Live execution on</Badge>;
 }
 
-function Lookup({ label, value, onSubmit, placeholder }: { label: string; value: string; onSubmit: (v: string) => void; placeholder: string }) {
-  const [v, setV] = React.useState(value);
-  React.useEffect(() => setV(value), [value]);
-  const ok = isGuid(v);
-  return (
-    <form
-      className="flex flex-col gap-2 sm:flex-row sm:items-end"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (ok) onSubmit(v.trim().toLowerCase());
-      }}
-    >
-      <label className="min-w-0 flex-1 space-y-1 text-sm">
-        <span className="font-medium text-foreground">{label}</span>
-        <Input className="font-mono text-xs" placeholder={placeholder} value={v} onChange={(e) => setV(e.target.value)} aria-label={label} />
-      </label>
-      <Button type="submit" variant="secondary" disabled={!ok}>
-        <MagnifyingGlassIcon /> Check
-      </Button>
-    </form>
-  );
-}
-
 function Failure({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const m = message(error);
   return m ? <Notice tone="warning">{m}</Notice> : <ErrorState error={error} onRetry={onRetry} />;
 }
 
-function OrderChecks({ orderId }: { orderId: string }) {
+function OrderChecks({ orderId, onPayout, payoutFor }: { orderId: string; onPayout: (subOrderId: string) => void; payoutFor: string }) {
   const commission = useQuery({ queryKey: financialKeys.commission(orderId), queryFn: ({ signal }) => financialService.commission(orderId, signal), retry: false });
   const capture = useQuery({ queryKey: financialKeys.capture(orderId), queryFn: ({ signal }) => financialService.captureReadiness(orderId, signal), retry: false });
   const c = commission.data;
@@ -88,7 +73,7 @@ function OrderChecks({ orderId }: { orderId: string }) {
               ]}
             />
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[640px] text-sm" aria-label="Sub-order commission">
+              <table className="w-full min-w-[760px] text-sm" aria-label="Sub-order commission">
                 <thead className="text-left text-xs text-muted-foreground">
                   <tr className="border-b border-border">
                     <th className="py-2 pr-3 font-medium">Sub-order</th>
@@ -96,7 +81,8 @@ function OrderChecks({ orderId }: { orderId: string }) {
                     <th className="py-2 pr-3 text-right font-medium">Seller discount</th>
                     <th className="py-2 pr-3 text-right font-medium">Service charge</th>
                     <th className="py-2 pr-3 text-right font-medium">Charge VAT</th>
-                    <th className="py-2 text-right font-medium">Seller gets</th>
+                    <th className="py-2 pr-3 text-right font-medium">Seller gets</th>
+                    <th className="py-2 text-right font-medium"><span className="sr-only">Payout check</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -107,7 +93,12 @@ function OrderChecks({ orderId }: { orderId: string }) {
                       <td className="py-2 pr-3 text-right tabular-nums">{money(s.sellerFundedDiscount)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{money(s.platformServiceCharge)}</td>
                       <td className="py-2 pr-3 text-right tabular-nums">{money(s.commissionVatAmount)}</td>
-                      <td className="py-2 text-right font-medium tabular-nums">{money(s.netSellerPayoutAllocation)}</td>
+                      <td className="py-2 pr-3 text-right font-medium tabular-nums">{money(s.netSellerPayoutAllocation)}</td>
+                      <td className="py-2 text-right">
+                        <Button size="sm" variant={payoutFor === s.subOrderId ? "primary" : "secondary"} onClick={() => onPayout(s.subOrderId)} aria-label={`Payout check for ${s.subOrderNumber}`}>
+                          Payout check
+                        </Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -264,39 +255,188 @@ function SettlementCheck({ subOrderId, asOf }: { subOrderId: string; asOf: strin
   );
 }
 
-const DEFAULTS = { order: "", subOrder: "", asOf: "" };
+const DEFAULTS = { order: "", subOrder: "", asOf: "", q: "", page: 1, pageSize: 20 };
+
+/** Tallies over the latest card payment attempts (the only payment list the backend has today). */
+function usePaymentTotals() {
+  const q = useQuery({
+    queryKey: adminOrderKeys.payments({ page: 1, pageSize: 100 }),
+    queryFn: ({ signal }) => adminOrdersService.payments({ page: 1, pageSize: 100 }, signal),
+    retry: false,
+  });
+  const items = q.data?.items ?? [];
+  const held = items.filter((p) => p.orderId && !p.capturedAmount && !p.cancelledAtUtc && p.authorizedAmount > 0 && p.recoveryStatus === "NONE");
+  const captured = items.filter((p) => (p.capturedAmount ?? 0) > 0);
+  const attention = items.filter((p) => p.operatorActionRequired || p.isCapturedWithoutOrder || (p.recoveryStatus && p.recoveryStatus !== "NONE"));
+  const noOrder = items.filter((p) => !p.orderId && !attention.includes(p));
+  const sum = (xs: typeof items, f: (p: (typeof items)[number]) => number) => xs.reduce((a, p) => a + (f(p) || 0), 0);
+  return { q, held, captured, attention, noOrder, sum };
+}
 
 /**
- * /payments: Platform Admin finance checks for one order or seller sub-order (commission, capture readiness, refund
- * evaluation, settlement eligibility). The backend has no order list or money-movement endpoints yet; open an order
- * ID from an escalation or a buyer report.
+ * /payments: pick an order from the list to see its money: what the buyer paid, what StockOut keeps, what each seller
+ * gets, whether the card can be captured, a refund estimate and each seller's payout checklist. Evaluations only:
+ * nothing is captured, refunded or paid out here.
  */
 export default function PaymentsPage() {
   const [s, set] = useUrlState(DEFAULTS);
+  const detailRef = React.useRef<HTMLDivElement>(null);
+  const list = useQuery({
+    queryKey: adminOrderKeys.list({ page: s.page, pageSize: s.pageSize, q: s.q }),
+    queryFn: ({ signal }) => adminOrdersService.list({ page: s.page, pageSize: s.pageSize, q: s.q }, signal),
+    retry: false,
+  });
+  const t = usePaymentTotals();
+  const loading = t.q.isLoading;
+  const unavailable = t.q.error ? "Payment list unavailable" : undefined;
+  const selected = list.data?.items.find((o) => o.orderId === s.order) ?? null;
+
+  React.useEffect(() => {
+    if (isGuid(s.order)) detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [s.order]);
+
+  const columns = React.useMemo<ColumnDef<AdminOrderListItemDto>[]>(
+    () => [
+      {
+        header: "Order",
+        accessorKey: "orderNumber",
+        cell: ({ row }) => (
+          <div>
+            <p className="font-medium text-foreground">{row.original.orderNumber}</p>
+            <p className="text-[11px] text-muted-foreground">{friendlyDate(row.original.createdAtUtc)}</p>
+          </div>
+        ),
+      },
+      {
+        header: "Buyer",
+        id: "buyer",
+        cell: ({ row }) => <span className="truncate">{row.original.buyerDisplayName || row.original.buyerEmail || "—"}</span>,
+      },
+      {
+        header: "Sellers",
+        id: "sellers",
+        cell: ({ row }) => {
+          const x = row.original.sellers;
+          return x.length ? (
+            <span>
+              {x[0].sellerTradingName || x[0].sellerLegalName || "Seller"}
+              {x.length > 1 && <span className="text-muted-foreground"> +{x.length - 1}</span>}
+            </span>
+          ) : (
+            "—"
+          );
+        },
+      },
+      { header: "Buyer pays", accessorKey: "totalPayableAmount", cell: ({ row }) => <span className="font-medium tabular-nums">{formatMoney(row.original.totalPayableAmount, row.original.currency)}</span> },
+      {
+        header: "Payment",
+        id: "payment",
+        cell: ({ row }) => {
+          const p = orderPayment(row.original);
+          return (
+            <div className="flex flex-col items-start gap-1">
+              <Badge tone={p.tone} dot>
+                {p.label}
+              </Badge>
+              {row.original.isPaymentCaptured && <span className="text-[11px] text-muted-foreground">{formatMoney(row.original.capturedAmount, row.original.currency)} charged</span>}
+            </div>
+          );
+        },
+      },
+      {
+        header: "",
+        id: "open",
+        cell: ({ row }) => (
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-foreground">
+            {row.original.orderId === s.order ? "Viewing" : "View money"} <CaretRightIcon className="size-3.5" aria-hidden />
+          </span>
+        ),
+      },
+    ],
+    [s.order],
+  );
+
   return (
     <>
       <PageHeader
         eyebrow="Operations"
         title="Payments & Payouts"
-        description="Finance checks for an order or a seller's part of an order. These are evaluations only: nothing is captured, refunded or paid out from here."
+        description="Card payments and seller payouts for each order. Pick an order to see where its money goes."
+        actions={
+          <Button variant="secondary" size="sm" asChild>
+            <NavLink to="/orders/payments">
+              <WarningIcon /> Payment problems{t.attention.length ? ` (${t.attention.length})` : ""}
+            </NavLink>
+          </Button>
+        }
       />
-      <Notice className="mb-4">Live card captures, refunds and seller transfers are switched off on the platform. Results show what would happen once they're enabled.</Notice>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <SectionCard>
-          <Lookup label="Order ID" placeholder="e.g. 3fa85f64-5717-4562-b3fc-2c963f66afa6" value={s.order} onSubmit={(order) => set({ order })} />
-        </SectionCard>
-        <SectionCard className="space-y-3">
-          <Lookup label="Seller sub-order ID" placeholder="Sub-order ID" value={s.subOrder} onSubmit={(subOrder) => set({ subOrder })} />
-          <label className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">As of (optional)</span>
-            <Input type="date" className="h-9 w-44" value={s.asOf} onChange={(e) => set({ asOf: e.target.value })} aria-label="Evaluate as of date" />
-          </label>
-        </SectionCard>
-      </div>
-      <div className="mt-4 space-y-4">
-        {isGuid(s.order) && <OrderChecks key={s.order} orderId={s.order} />}
-        {isGuid(s.subOrder) && <SettlementCheck key={`${s.subOrder}-${s.asOf}`} subOrderId={s.subOrder} asOf={s.asOf} />}
-        {!isGuid(s.order) && !isGuid(s.subOrder) && <p className="text-sm text-muted-foreground">Enter an order ID or a seller sub-order ID to run the checks.</p>}
+      <StatCards
+        className="mb-4"
+        items={[
+          { label: "Card holds waiting", value: formatNumber(t.held.length), icon: <CreditCardIcon />, loading, unavailable, hint: `${formatMoney(t.sum(t.held, (p) => p.authorizedAmount), "AED")} held, not charged yet` },
+          { label: "Charged", value: formatNumber(t.captured.length), icon: <CheckCircleIcon />, loading, unavailable, hint: `${formatMoney(t.sum(t.captured, (p) => p.capturedAmount ?? 0), "AED")} captured` },
+          {
+            label: "Need attention",
+            value: formatNumber(t.attention.length),
+            icon: <WarningIcon />,
+            loading,
+            unavailable,
+            hint: t.attention.length ? "Open Payment problems" : "Nothing to fix",
+            hintTone: t.attention.length ? "danger" : "muted",
+          },
+          { label: "Checkouts not completed", value: formatNumber(t.noOrder.length), icon: <ClockIcon />, loading, unavailable, hint: "Card authorised but no order placed" },
+        ]}
+      />
+      <Notice className="mb-4">Live captures, refunds and seller payouts are switched off. Everything here is a preview of what would happen; no money moves from this page.</Notice>
+      <SectionCard>
+        <Toolbar
+          left={<SearchInput value={s.q} onChange={(q) => set({ q, page: 1 })} placeholder="Order number, e.g. SO-10000001" label="Search orders" />}
+          right={<RefreshButton onClick={() => (void list.refetch(), void t.q.refetch())} spinning={list.isFetching} />}
+        />
+        <DataTable
+          caption="Orders"
+          columns={columns}
+          data={list.data?.items}
+          getRowId={(o) => o.orderId}
+          isLoading={list.isLoading}
+          isFetching={list.isFetching && !list.isLoading}
+          error={list.error}
+          onRetry={() => list.refetch()}
+          onRowClick={(o) => set({ order: o.orderId, subOrder: "" })}
+          pagination={{ page: s.page, pageSize: s.pageSize, totalCount: list.data?.totalCount ?? 0, onPageChange: (page) => set({ page }), onPageSizeChange: (pageSize) => set({ pageSize, page: 1 }) }}
+          emptyTitle={s.q ? "No orders match" : "No orders yet"}
+          emptyDescription="Orders appear here as soon as a buyer places one."
+        />
+      </SectionCard>
+
+      <div ref={detailRef} className="scroll-mt-4">
+        {isGuid(s.order) && (
+          <section aria-label="Order money" className="mt-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-heading text-xl font-bold text-foreground">
+                {selected ? `${selected.orderNumber} · money breakdown` : "Order money breakdown"}
+              </h2>
+              <div className="flex gap-2">
+                <Button variant="ghost" size="sm" asChild>
+                  <NavLink to={`/orders/${s.order}`}>Open order</NavLink>
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => set({ order: "", subOrder: "" })}>
+                  <XIcon /> Close
+                </Button>
+              </div>
+            </div>
+            <OrderChecks key={s.order} orderId={s.order} payoutFor={s.subOrder} onPayout={(subOrder) => set({ subOrder })} />
+            {isGuid(s.subOrder) && (
+              <>
+                <label className="flex items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Payout check as of (optional)</span>
+                  <Input type="date" className="h-9 w-44" value={s.asOf} onChange={(e) => set({ asOf: e.target.value })} aria-label="Evaluate as of date" />
+                </label>
+                <SettlementCheck key={`${s.subOrder}-${s.asOf}`} subOrderId={s.subOrder} asOf={s.asOf} />
+              </>
+            )}
+          </section>
+        )}
       </div>
     </>
   );
