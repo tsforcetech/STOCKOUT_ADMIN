@@ -28,11 +28,13 @@ import {
 } from "@/services/non-card-payments.service";
 import { Notice, fmtUtc } from "@/features/listings/shared";
 import { Execution } from "./execution";
+import { ExecutionBlocked, ObligationActions, UnmatchedReceipts, VerifyEvidence } from "./non-card-actions";
 
 /**
- * Bank transfer and cheque payments (PAYMENT-METHODS-01). Read-only: manual Finance verification is switched off
- * (AllowManualFinanceVerification=false), so evidence review, receipts, cheque steps and refunds are not offered here.
- * Evidence or a cheque receipt never means the money has cleared; only CLEARED does.
+ * Bank transfer and cheque payments (PAYMENT-METHODS-01). Finance records here what it confirmed outside StockOut:
+ * evidence review, bank receipts, cheque received/deposited/cleared/returned, refunds paid. Nothing here transfers
+ * money. Actions show only when the server reports the payment actionable (canExecuteOperation). Evidence or a cheque
+ * receipt never means the money has cleared; only CLEARED does.
  */
 
 const STATUS_TONE: Record<string, BadgeTone> = {
@@ -193,9 +195,11 @@ export function NonCardPayments({
   return (
     <div className="space-y-4">
       <Notice>
-        Bank transfer and cheque are switched off for buyers until Finance
-        approves them. This view is read-only: nothing here confirms, clears or
-        refunds a payment.
+        Finance records bank and cheque payments here once they show on
+        StockOut&apos;s bank statement. These actions record what Finance
+        confirmed; they don&apos;t send, collect or refund money. Buyer evidence
+        or a received cheque isn&apos;t cleared money: only a recorded receipt or
+        clearance is.
       </Notice>
       <StatCards
         items={[
@@ -303,6 +307,7 @@ export function NonCardPayments({
           emptyDescription="They appear here once Finance switches these methods on and a buyer chooses one."
         />
       </SectionCard>
+      <UnmatchedReceipts />
       <PaymentDetail
         id={state.obligation}
         onClose={() => set({ obligation: "" })}
@@ -357,6 +362,8 @@ function PaymentDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 <Execution r={d} />
               </span>
             </div>
+            <ExecutionBlocked d={d} />
+            <ObligationActions d={d} />
             <DetailList
               columns={3}
               items={[
@@ -405,8 +412,9 @@ function PaymentDetail({ id, onClose }: { id: string; onClose: () => void }) {
                   <span className="text-xs text-muted-foreground">
                     {fmtUtc(e.submittedAtUtc)}
                   </span>
-                  <span className="ml-auto">
+                  <span className="ml-auto flex items-center gap-2">
                     <StatusBadge v={e.verificationStatus} />
+                    <VerifyEvidence d={d} e={e} />
                   </span>
                 </li>
               ))}

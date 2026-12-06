@@ -1,7 +1,26 @@
 import { http } from "@/lib/api/client";
-import type { AdminPaymentDashboardSummary, AdminPaymentDetailDto, AdminPaymentQueueQuery, AdminPaymentQueueResponse, ClearedPaymentReceiptDto } from "@/api/types/non-card-payments";
+import type {
+  AdminPaymentDashboardSummary,
+  AdminPaymentDetailDto,
+  AdminPaymentQueueQuery,
+  AdminPaymentQueueResponse,
+  AllocateUnmatchedReceiptRequest,
+  ClearedPaymentReceiptDto,
+  ConfirmChequeClearanceRequest,
+  ConfirmNonCardRefundRequest,
+  PaymentEvidenceDto,
+  RecordBankReceiptRequest,
+  RecordChequeDepositRequest,
+  RecordChequeReceiptRequest,
+  RecordChequeReturnRequest,
+  RecordUnmatchedReceiptRequest,
+  VerifyPaymentEvidenceRequest,
+} from "@/api/types/non-card-payments";
 
-/** /api/v1/admin/payments (PAYMENT-METHODS-01). Read-only here: no evidence, receipt, cheque or refund actions. */
+/**
+ * /api/v1/admin/payments (PAYMENT-METHODS-01, AdminPaymentOperationsController). The POSTs record Finance's confirmed
+ * facts (evidence review, bank credit, cheque steps, refund paid); none of them transfers money.
+ */
 const base = "/api/v1/admin/payments";
 const seg = encodeURIComponent;
 
@@ -14,10 +33,26 @@ export const nonCardPaymentsService = {
     }),
   detail: (obligationId: string, signal?: AbortSignal) => http.get<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}`, { signal }),
   unmatched: (signal?: AbortSignal) => http.get<ClearedPaymentReceiptDto[]>(`${base}/unmatched-receipts`, { signal, query: { page: 1, pageSize: 50 } }),
+
+  verifyEvidence: (obligationId: string, evidenceId: string, body: VerifyPaymentEvidenceRequest) =>
+    http.post<PaymentEvidenceDto>(`${base}/${seg(obligationId)}/evidence/${seg(evidenceId)}/verify`, body),
+  recordBankReceipt: (obligationId: string, body: RecordBankReceiptRequest) => http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/bank-receipts`, body),
+  recordUnmatchedReceipt: (body: RecordUnmatchedReceiptRequest) => http.post<ClearedPaymentReceiptDto>(`${base}/unmatched-receipts`, body),
+  allocateUnmatchedReceipt: (receiptId: string, body: AllocateUnmatchedReceiptRequest) =>
+    http.post<AdminPaymentDetailDto>(`${base}/unmatched-receipts/${seg(receiptId)}/allocate`, body),
+  recordChequeReceipt: (obligationId: string, body: RecordChequeReceiptRequest) => http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/cheque/receipt`, body),
+  recordChequeDeposit: (obligationId: string, body: RecordChequeDepositRequest) => http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/cheque/deposit`, body),
+  confirmChequeClearance: (obligationId: string, body: ConfirmChequeClearanceRequest) =>
+    http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/cheque/clearance`, body),
+  recordChequeReturn: (obligationId: string, body: RecordChequeReturnRequest) => http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/cheque/return`, body),
+  confirmRefund: (obligationId: string, body: ConfirmNonCardRefundRequest) => http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/refunds/confirm`, body),
 };
 
 export const nonCardPaymentKeys = {
   summary: ["non-card-payments", "summary"] as const,
   list: (q: AdminPaymentQueueQuery) => ["non-card-payments", "list", q] as const,
   detail: (id: string) => ["non-card-payments", "detail", id] as const,
+  unmatched: ["non-card-payments", "unmatched"] as const,
+  /** Prefix that covers summary, every list page, details and unmatched receipts. */
+  all: ["non-card-payments"] as const,
 };

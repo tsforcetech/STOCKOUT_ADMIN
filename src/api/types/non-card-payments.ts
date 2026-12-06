@@ -1,7 +1,8 @@
 /**
  * PAYMENT-METHODS-01 admin read models. Exact from Emcore.BiddingDeal.Contracts/Payments/PaymentMethodContracts.cs and
  * Domain/Payments/PaymentObligationModels.cs (backend main 842bba4, 5 Dec). Routes: /api/v1/admin/payments.
- * Bank transfer and cheque are disabled until DEC-008 and Finance approval; this console is read-only.
+ * Finance actions below record what Finance confirmed outside StockOut (a bank credit, a cheque, a refund paid). They
+ * never move money. Each carries its own idempotencyKey in the body (the controller reads no Idempotency-Key header).
  */
 export interface AdminPaymentQueueItemDto {
   obligationId: string;
@@ -150,4 +151,82 @@ export interface AdminPaymentDetailDto {
   canExecuteOperation?: boolean;
   executionStatus?: string | null;
   executionBlockedReason?: string | null;
+}
+
+/** Write requests (PaymentMethodContracts.cs). DateTimeOffset fields are ISO strings. */
+export type EvidenceDecision = "ACKNOWLEDGED" | "CORRECTION_REQUIRED" | "REJECTED" | "ACCEPTED";
+export interface VerifyPaymentEvidenceRequest {
+  decision: EvidenceDecision;
+  reason: string | null;
+}
+export interface RecordBankReceiptRequest {
+  externalTransactionRef: string;
+  receivingAccountId: string;
+  providerOrBankName: string;
+  receivedAmount: number;
+  currency: "AED";
+  valueDateUtc: string;
+  verificationSource: "MANUAL_FINANCE";
+  evidenceId: string | null;
+  decisionReason: string;
+  idempotencyKey: string;
+  expectedRowVersion: string | null;
+}
+export interface RecordUnmatchedReceiptRequest {
+  paymentMethod: "BANK_TRANSFER" | "CHEQUE";
+  externalTransactionRef: string;
+  receivingAccountId: string;
+  providerOrBankName: string;
+  receivedAmount: number;
+  currency: "AED";
+  valueDateUtc: string;
+  decisionReason: string;
+  idempotencyKey: string;
+}
+export interface AllocateUnmatchedReceiptRequest {
+  obligationId: string;
+  decisionReason: string;
+  idempotencyKey: string;
+}
+export interface RecordChequeReceiptRequest {
+  chequeNumber: string;
+  issuingBank: string;
+  chequeDateUtc: string;
+  faceAmount: number;
+  currency: "AED";
+  beneficiaryLegalName: string;
+  evidenceId: string | null;
+  reason: string | null;
+  idempotencyKey: string;
+}
+export interface RecordChequeDepositRequest {
+  depositReference: string;
+  depositedAtUtc: string;
+  reason: string | null;
+  idempotencyKey: string;
+}
+export interface ConfirmChequeClearanceRequest {
+  clearanceReference: string;
+  receivingAccountId: string;
+  clearedAmount: number;
+  currency: "AED";
+  clearedAtUtc: string;
+  decisionReason: string;
+  idempotencyKey: string;
+}
+export type ChequeReturnOutcome = "REJECTED" | "RETURNED" | "STOPPED_OR_CANCELLED";
+export interface RecordChequeReturnRequest {
+  returnOutcome: ChequeReturnOutcome;
+  returnReason: string;
+  externalReference: string | null;
+  idempotencyKey: string;
+}
+export interface ConfirmNonCardRefundRequest {
+  refundedAmount: number;
+  currency: "AED";
+  externalRefundRef: string;
+  executedAtUtc: string;
+  returnDestinationSummary: string;
+  decisionReason: string;
+  idempotencyKey: string;
 }
