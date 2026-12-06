@@ -37,7 +37,7 @@ export interface OrderCommissionBreakdownDto {
   roundingResidual: number;
 }
 
-export interface PaymentCaptureEvaluationDto {
+export interface PaymentCaptureEvaluationDto extends FinancialExecutionCapabilityFields {
   orderId: Guid;
   orderNumber: string;
   currentPaymentStatus: string;
@@ -45,12 +45,12 @@ export interface PaymentCaptureEvaluationDto {
   requiresReconciliation: boolean;
   code: string;
   description: string;
-  /** True while live provider execution (Stripe) is gated off. */
+  /** Legacy: kept for compatibility, not a global switch (handoff 5 Dec §12). */
   isProviderExecutionGated: boolean;
   evaluatedAtUtc: string;
 }
 
-export interface PaymentRefundEvaluationDto {
+export interface PaymentRefundEvaluationDto extends FinancialExecutionCapabilityFields {
   orderId: Guid;
   orderNumber: string;
   canRefund: boolean;
@@ -72,7 +72,7 @@ export interface EvaluateRefundRequest {
   subOrderId: string | null;
 }
 
-export interface SellerSettlementEligibilityDto {
+export interface SellerSettlementEligibilityDto extends FinancialExecutionCapabilityFields {
   subOrderId: Guid;
   subOrderNumber: string;
   sellerOrganizationId: Guid;
@@ -87,4 +87,18 @@ export interface SellerSettlementEligibilityDto {
   failingChecks: string[];
   summary: string;
   evaluatedAtUtc: string;
+}
+
+/**
+ * RDR-07 (5 Dec): per-operation execution capability, added to capture-readiness, evaluate-refund and
+ * settlement-eligibility. Optional so older deployments show "status unavailable" instead of a false result.
+ */
+export interface FinancialExecutionCapabilityFields {
+  isOperationEligible?: boolean;
+  isOperationReady?: boolean;
+  isExecutionConfigured?: boolean;
+  isExecutionApproved?: boolean;
+  canExecuteOperation?: boolean;
+  executionStatus?: string | null;
+  executionBlockedReason?: string | null;
 }
