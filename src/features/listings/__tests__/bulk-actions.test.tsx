@@ -63,6 +63,31 @@ describe("Listings → fast approval", () => {
     expect(publishes[0].body).toEqual({ expectedRowVersion: "new-11" });
   });
 
+  it("rejects or returns the selected queue items with one reason code; the reason is required and changed ones are skipped", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const status: Record<string, string> = { [L1]: "UNDER_REVIEW", [L2]: "UNDER_REVIEW", [L3]: "APPROVED" };
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:review", "catalog:listings:approve"]),
+      { method: "GET", path: "/api/v1/admin/catalog/listings/moderation/queue", respond: () => ({ body: { totalCount: 3, page: 1, pageSize: 20, items: [queueItem(L1, "Copper cable"), queueItem(L2, "Fire pump"), queueItem(L3, "Old item")] } }) },
+      { method: "GET", path: /\/versions\/[^/]+\/moderation$/, respond: ({ url }) => { const l = url.pathname.split("/")[6]; return { body: detail(l, status[l]) }; } },
+      { method: "POST", path: /\/moderation\/decide$/, respond: ({ url }) => { const l = url.pathname.split("/")[6]; return { body: { listingId: l, listingVersionId: V(l), decision: "REQUEST_CHANGES", versionStatus: "CHANGES_REQUIRED", rowVersion: "x" } }; } },
+    ]);
+    renderWithApp(routes, "/listings?tab=queue");
+    await screen.findByText("Copper cable");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select all rows on this page" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reject Selected" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByRole("button", { name: "Reject 3" })).toBeDisabled(); // reason code required
+    await userEvent.click(within(dlg).getByRole("radio", { name: /Request changes/ }));
+    await userEvent.type(within(dlg).getByRole("textbox", { name: /Reason code/ }), "WRONG_CATEGORY");
+    await userEvent.type(within(dlg).getByRole("textbox", { name: /Notes to seller/ }), "Pick the right category.");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Request changes for 3" }));
+    expect(await within(dlg).findByText(/Finished: 2 done, 1 skipped/)).toBeInTheDocument();
+    const decides = calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/decide"));
+    expect(decides).toHaveLength(2);
+    expect(decides[0].body).toEqual({ decision: "REQUEST_CHANGES", reasonCode: "WRONG_CATEGORY", sellerNotes: "Pick the right category.", internalNotes: null, requiresInspectionOverride: null, expectedRowVersion: "rv-11" });
+  });
+
   it("without approve permission there is no selection or bulk action", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     mockFetch([

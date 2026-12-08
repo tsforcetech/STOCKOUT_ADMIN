@@ -21,7 +21,7 @@ import type { ListingModerationQueueItem, ModerationQueueQuery } from "@/api/typ
 import { formatMoney, humanize } from "@/lib/utils/format";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { useModerationQueueQuery } from "./queries";
-import { BulkModerationDialog, type BulkTarget } from "./bulk-actions";
+import { BulkModerationDialog, type BulkMode, type BulkTarget } from "./bulk-actions";
 import { Notice, PersonText, ageSince, dateInputToUtc, fmtUtc, shortId, useSellerNames } from "./shared";
 
 export const reviewPath = (item: { listingId: string; listingVersionId: string }) => `/listings/${item.listingId}/versions/${item.listingVersionId}`;
@@ -33,7 +33,8 @@ function ReviewQueue() {
   const { can } = useAccess();
   const canApprove = can(P.CATALOG_LISTINGS_APPROVE);
   const [selection, setSelection] = React.useState<RowSelectionState>({});
-  const [bulkOpen, setBulkOpen] = React.useState(false);
+  const [bulk, setBulk] = React.useState<{ mode: BulkMode; open: boolean }>({ mode: "approve", open: false });
+  const setBulkMode = (mode: BulkMode) => setBulk({ mode, open: true });
   const [state, setState] = useUrlState(DEFAULTS);
   const sellerNames = useSellerNames();
 
@@ -168,7 +169,8 @@ function ReviewQueue() {
         />
         {canApprove && (
           <BulkBar count={selected.length} total={items.length} onClear={() => setSelection({})}>
-            <BulkButton onClick={() => setBulkOpen(true)}>Approve Selected</BulkButton>
+            <BulkButton onClick={() => setBulkMode("approve")}>Approve Selected</BulkButton>
+            <BulkButton onClick={() => setBulkMode("reject")}>Reject Selected</BulkButton>
           </BulkBar>
         )}
         <DataTable
@@ -199,7 +201,7 @@ function ReviewQueue() {
           ready to publish, is under <strong>All listings</strong>, where you can search by title or LST number.
         </Notice>
       </SectionCard>
-      <BulkModerationDialog mode="approve" targets={selected} open={bulkOpen} onOpenChange={setBulkOpen} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />
+      <BulkModerationDialog mode={bulk.mode} targets={selected} open={bulk.open} onOpenChange={(open) => setBulk((b) => ({ ...b, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />
     </>
   );
 }

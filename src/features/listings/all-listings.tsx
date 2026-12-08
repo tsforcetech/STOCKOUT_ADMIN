@@ -26,7 +26,7 @@ import { ExportButton } from "@/components/common/export-button";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { PersonText, fmtUtc, useSellerNames } from "./shared";
 import { listingKeys } from "./queries";
-import { BulkModerationDialog, type BulkTarget } from "./bulk-actions";
+import { BulkModerationDialog, type BulkMode, type BulkTarget } from "./bulk-actions";
 
 /** Quick views over the F2-A filters. `null` = no filter. */
 const VIEWS: Array<{ key: string; label: string; status?: AdminListingStatus; moderationStatus?: AdminListingModerationStatus }> = [
@@ -156,7 +156,8 @@ export function AllListings() {
   const bulkMode: "approve" | "publish" | null =
     view.key === "review" && can(P.CATALOG_LISTINGS_APPROVE) ? "approve" : view.key === "ready" && can(P.CATALOG_LISTINGS_PUBLISH) ? "publish" : null;
   const [selection, setSelection] = React.useState<RowSelectionState>({});
-  const [bulkOpen, setBulkOpen] = React.useState(false);
+  const [dialog, setDialog] = React.useState<{ mode: BulkMode; open: boolean }>({ mode: "approve", open: false });
+  const setDialogMode = (mode: BulkMode) => setDialog({ mode, open: true });
   React.useEffect(() => setSelection({}), [view.key, state.page, state.pageSize]);
   const eligible = (i: AdminListingItem) => !!i.currentDraftVersionId && (bulkMode === "approve" ? i.currentDraftVersionStatus === "UNDER_REVIEW" : i.isApprovedAwaitingPublication);
   const selected: BulkTarget[] = items
@@ -358,7 +359,8 @@ export function AllListings() {
 
         {bulkMode && (
           <BulkBar count={selected.length} total={items.length} onClear={() => setSelection({})}>
-            <BulkButton onClick={() => setBulkOpen(true)}>{bulkMode === "approve" ? "Approve Selected" : "Publish Selected"}</BulkButton>
+            <BulkButton onClick={() => setDialogMode(bulkMode)}>{bulkMode === "approve" ? "Approve Selected" : "Publish Selected"}</BulkButton>
+            {bulkMode === "approve" && <BulkButton onClick={() => setDialogMode("reject")}>Reject Selected</BulkButton>}
           </BulkBar>
         )}
         {state.layout === "grid" ? (
@@ -387,7 +389,7 @@ export function AllListings() {
           />
         )}
       </SectionCard>
-      {bulkMode && <BulkModerationDialog mode={bulkMode} targets={selected} open={bulkOpen} onOpenChange={setBulkOpen} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />}
+      {bulkMode && <BulkModerationDialog mode={dialog.mode} targets={selected} open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />}
     </>
   );
 }
