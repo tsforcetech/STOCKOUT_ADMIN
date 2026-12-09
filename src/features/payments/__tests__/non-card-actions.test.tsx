@@ -21,7 +21,10 @@ const item = (over: object = {}) => ({
 });
 const evidence = { evidenceId: "e1", obligationId: OB, orderId: ORDER, evidenceType: "BANK_TRANSFER_SLIP", documentAssetId: null, fileName: "slip.pdf", contentType: "application/pdf", claimedAmount: 500, currency: "AED", claimedReference: null, transferDateUtc: null, senderName: null, bankTransactionRef: null, chequeNumber: null, issuingBank: null, chequeDateUtc: null, remarks: null, verificationStatus: "SUBMITTED", rejectionReason: null, submittedAtUtc: "2026-12-06T11:00:00Z", verifiedAtUtc: null };
 const cheque = (status: string) => ({ chequeId: "c1", chequeNumber: "000123", issuingBank: "ENBD", chequeDateUtc: "2026-12-05T00:00:00Z", faceAmount: 500, currency: "AED", beneficiaryLegalName: "StockOut FZ-LLC", status, receivedAtUtc: "2026-12-06T08:00:00Z", depositReference: null, depositedAtUtc: null, clearanceReference: null, clearedAtUtc: null, returnReason: null });
-const detail = (summaryOver: object = {}, over: object = {}) => ({ summary: item(summaryOver), instructionSnapshotJson: "{}", rowVersion: "AAAAAAAAB9E=", evidence: [evidence], receipts: [], cheque: null, auditTrail: [], executionStatus: "READY_FOR_EXECUTION", canExecuteOperation: true, ...over });
+/** v1.2 §35: the server lists each allowed operation and its capability; the UI offers exactly those. */
+const ready = { isEligible: true, isReady: true, isConfigured: true, isApproved: true, canExecute: true, executionStatus: "READY_FOR_EXECUTION", blockedReason: null };
+const ops = (...names: string[]) => ({ allowedOperations: names, operationCapabilities: Object.fromEntries(names.map((n) => [n, ready])) });
+const detail = (summaryOver: object = {}, over: object = {}) => ({ summary: item(summaryOver), instructionSnapshotJson: "{}", rowVersion: "AAAAAAAAB9E=", evidence: [evidence], receipts: [], cheque: null, auditTrail: [], executionStatus: "READY_FOR_EXECUTION", canExecuteOperation: true, ...ops("RECORD_BANK_RECEIPT", "ACKNOWLEDGE_EVIDENCE"), ...over });
 
 function setup(extra: MockRoute[], d = detail(), unmatched: unknown[] = []) {
   sessionStorage.setItem("stockout.admin.rt", "rt-1");
@@ -78,7 +81,7 @@ describe("bank transfer and cheque Finance actions", () => {
   });
 
   it("cheque steps follow the cheque status; nothing shows when the server says actions are off", async () => {
-    setup([], detail({ paymentMethod: "CHEQUE", obligationStatus: "CHEQUE_RECEIVED", chequeStatus: "RECEIVED" }, { cheque: cheque("RECEIVED"), evidence: [] }));
+    setup([], detail({ paymentMethod: "CHEQUE", obligationStatus: "CHEQUE_RECEIVED", chequeStatus: "RECEIVED" }, { cheque: cheque("RECEIVED"), evidence: [], ...ops("MARK_CHEQUE_DEPOSITED", "MARK_CHEQUE_RETURNED") }));
     expect(await screen.findByRole("button", { name: "Record deposit" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record return" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm clearance" })).toBeNull();
@@ -86,8 +89,26 @@ describe("bank transfer and cheque Finance actions", () => {
     expect(screen.queryByRole("button", { name: "Record bank receipt" })).toBeNull();
   });
 
+  it("fails closed: an operation is hidden when it's allowed but its capability isn't ready, or when the capability is missing", async () => {
+    setup(
+      [],
+      detail(
+        { paymentMethod: "CHEQUE", obligationStatus: "DEPOSITED", chequeStatus: "DEPOSITED" },
+        {
+          cheque: cheque("DEPOSITED"),
+          evidence: [],
+          allowedOperations: ["CONFIRM_CHEQUE_CLEARANCE", "MARK_CHEQUE_RETURNED"],
+          operationCapabilities: { CONFIRM_CHEQUE_CLEARANCE: { ...ready, isReady: false, executionStatus: "EXECUTION_RESTRICTED", blockedReason: "Clearance needs the bank statement line first." } },
+        },
+      ),
+    );
+    expect(await screen.findByText(/Clearance needs the bank statement line first/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm clearance" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Record return" })).toBeNull();
+  });
+
   it("when the server switches Finance verification off, a deposited cheque offers no clearance and says why", async () => {
-    setup([], detail({ paymentMethod: "CHEQUE", obligationStatus: "DEPOSITED", chequeStatus: "DEPOSITED" }, { cheque: cheque("DEPOSITED"), evidence: [], executionStatus: "FEATURE_DISABLED", canExecuteOperation: false, executionBlockedReason: "Manual Finance verification is disabled pending operational approval." }));
+    setup([], detail({ paymentMethod: "CHEQUE", obligationStatus: "DEPOSITED", chequeStatus: "DEPOSITED" }, { cheque: cheque("DEPOSITED"), evidence: [], executionStatus: "FEATURE_DISABLED", canExecuteOperation: false, executionBlockedReason: "Manual Finance verification is disabled pending operational approval.", allowedOperations: [], operationCapabilities: {} }));
     expect(await screen.findByText(/Finance verification is switched off on the server/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Confirm clearance" })).toBeNull();
   });

@@ -151,6 +151,32 @@ export interface AdminPaymentDetailDto {
   canExecuteOperation?: boolean;
   executionStatus?: string | null;
   executionBlockedReason?: string | null;
+  /** v1.2 §35: operations the server allows on this payment now. Missing = none. */
+  allowedOperations?: FinanceOperation[] | null;
+  /** v1.2 §35: per-operation capability, keyed by operation. */
+  operationCapabilities?: Partial<Record<FinanceOperation, OperationCapability>> | null;
+}
+
+export type FinanceOperation =
+  | "RECORD_BANK_RECEIPT"
+  | "ALLOCATE_UNMATCHED_RECEIPT"
+  | "ACKNOWLEDGE_EVIDENCE"
+  | "RECORD_CHEQUE_RECEIPT"
+  | "MARK_CHEQUE_DEPOSITED"
+  | "CONFIRM_CHEQUE_CLEARANCE"
+  | "MARK_CHEQUE_RETURNED"
+  | "CONFIRM_REFUND"
+  | "RECONCILE_PAYMENT";
+
+export interface OperationCapability {
+  isEligible?: boolean;
+  isReady?: boolean;
+  isConfigured?: boolean;
+  isApproved?: boolean;
+  canExecute?: boolean;
+  /** READY_FOR_EXECUTION | EXECUTION_RESTRICTED | INELIGIBLE | ALREADY_COMPLETED | RECONCILIATION_REQUIRED | FEATURE_DISABLED | CONFIGURATION_UNAVAILABLE */
+  executionStatus?: string | null;
+  blockedReason?: string | null;
 }
 
 /** Write requests (PaymentMethodContracts.cs). DateTimeOffset fields are ISO strings. */

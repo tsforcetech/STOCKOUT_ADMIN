@@ -11,7 +11,7 @@ import { getErrorMessage, isApiError } from "@/lib/api/errors";
 import { formatMoney, humanize } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
 import { fmtUtc } from "@/features/listings/shared";
-import type { AdminPaymentDetailDto, ClearedPaymentReceiptDto, PaymentEvidenceDto } from "@/api/types/non-card-payments";
+import type { AdminPaymentDetailDto, ClearedPaymentReceiptDto, FinanceOperation, PaymentEvidenceDto } from "@/api/types/non-card-payments";
 import { nonCardPaymentKeys, nonCardPaymentsService } from "@/services/non-card-payments.service";
 
 /**
@@ -212,29 +212,32 @@ function FinanceAction({
   );
 }
 
-const TERMINAL = new Set(["CLEARED", "REFUNDED", "PARTIALLY_REFUNDED", "PAYMENT_REJECTED", "RETURNED", "CANCELLED", "STOPPED_OR_CANCELLED"]);
-const CHEQUE_CLOSED = new Set(["REJECTED", "RETURNED", "STOPPED_OR_CANCELLED", "CANCELLED"]);
 const REASON: Field = { name: "reason", label: "Reason", kind: "textarea", required: true, hint: "Kept in the payment's history." };
 
-/** Which Finance steps the payment's current state allows (mirrors PaymentMethodsService checks). */
+/**
+ * v1.2 §35 strict, fail-closed gating: an operation is offered only when the server lists it in allowedOperations
+ * AND its capability says canExecute and isReady. Missing capability is not permission, and nothing is inferred
+ * from the payment status. This is UI gating only; the server still authorises every call.
+ */
+export function canRunOperation(d: AdminPaymentDetailDto, op: FinanceOperation): boolean {
+  const capability = d.operationCapabilities?.[op];
+  return d.allowedOperations?.includes(op) === true && capability?.canExecute === true && capability?.isReady === true;
+}
+
+/** Which Finance steps the server allows on this payment right now. */
 export function availableSteps(d: AdminPaymentDetailDto) {
-  const s = d.summary;
-  const st = s.obligationStatus;
-  const cheque = d.cheque;
-  const isBank = s.paymentMethod === "BANK_TRANSFER";
-  const isCheque = s.paymentMethod === "CHEQUE";
   return {
-    bankReceipt: isBank && !TERMINAL.has(st),
-    chequeReceipt: isCheque && (st === "AWAITING_CHEQUE" || st === "EVIDENCE_SUBMITTED"),
-    chequeDeposit: isCheque && st === "CHEQUE_RECEIVED" && cheque?.status === "RECEIVED",
-    chequeClearance: isCheque && (cheque?.status === "DEPOSITED" || cheque?.status === "CLEARANCE_PENDING"),
-    chequeReturn: isCheque && !!cheque && !CHEQUE_CLOSED.has(cheque.status) && st !== "REFUNDED" && st !== "CANCELLED",
-    refund: s.confirmedReceivedAmount > 0 && (st === "REFUND_PENDING" || st === "PARTIALLY_REFUNDED"),
+    bankReceipt: canRunOperation(d, "RECORD_BANK_RECEIPT"),
+    chequeReceipt: canRunOperation(d, "RECORD_CHEQUE_RECEIPT"),
+    chequeDeposit: canRunOperation(d, "MARK_CHEQUE_DEPOSITED"),
+    chequeClearance: canRunOperation(d, "CONFIRM_CHEQUE_CLEARANCE"),
+    chequeReturn: canRunOperation(d, "MARK_CHEQUE_RETURNED"),
+    refund: canRunOperation(d, "CONFIRM_REFUND"),
   };
 }
 
-/** The server's capability for this payment; older deployments without the fields fall back to the server's refusal. */
-export const financeActionsAllowed = (d: AdminPaymentDetailDto) => d.canExecuteOperation !== false;
+/** True when the server allows at least one Finance step on this payment. */
+export const financeActionsAllowed = (d: AdminPaymentDetailDto) => Object.values(availableSteps(d)).some(Boolean) || canRunOperation(d, "ACKNOWLEDGE_EVIDENCE");
 
 function useReload(obligationId: string) {
   const qc = useQueryClient();
@@ -428,7 +431,7 @@ const EVIDENCE_DONE = new Set(["ACCEPTED", "REJECTED"]);
 /** Review one piece of buyer evidence. Accepting evidence isn't clearance; the receipt or clearance step is. */
 export function VerifyEvidence({ d, e }: { d: AdminPaymentDetailDto; e: PaymentEvidenceDto }) {
   const reload = useReload(d.summary.obligationId);
-  if (!financeActionsAllowed(d) || EVIDENCE_DONE.has(e.verificationStatus) || TERMINAL.has(d.summary.obligationStatus)) return null;
+  if (!canRunOperation(d, "ACKNOWLEDGE_EVIDENCE") || EVIDENCE_DONE.has(e.verificationStatus)) return null;
   return (
     <FinanceAction
       label="Review"
@@ -587,11 +590,16 @@ function AllocateReceipt({ r, onDone }: { r: ClearedPaymentReceiptDto; onDone: (
 }
 
 export function ExecutionBlocked({ d }: { d: AdminPaymentDetailDto }) {
-  if (financeActionsAllowed(d) || !d.executionBlockedReason) return null;
-  return (
-    <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">
-      Finance actions unavailable: {d.executionStatus === "FEATURE_DISABLED" && /verification/i.test(d.executionBlockedReason) ? "Finance verification is switched off on the server." : d.executionBlockedReason}
-    </p>
-  );
+  if (financeActionsAllowed(d)) return null;
+  // The payment-level reason, else the first per-operation reason the server gave.
+  const opReason = Object.values(d.operationCapabilities ?? {}).find((c) => c?.blockedReason)?.blockedReason ?? null;
+  const reason = d.executionBlockedReason ?? opReason;
+  const text =
+    d.executionStatus === "FEATURE_DISABLED" && reason && /verification/i.test(reason)
+      ? "Finance verification is switched off on the server."
+      : d.executionStatus === "ALREADY_COMPLETED"
+        ? "Nothing left to do on this payment."
+        : (reason ?? "The server doesn't allow any Finance step on this payment right now.");
+  return <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">Finance actions unavailable: {text}</p>;
 }
 

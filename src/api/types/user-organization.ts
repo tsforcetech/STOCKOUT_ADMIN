@@ -957,6 +957,10 @@ export const BUYER_ID_DOCUMENT_TYPES = ["EMIRATES_ID", "PASSPORT", "NATIONAL_ID"
 /** C#: AdminBuyerListItemDto — GET /api/v1/admin/marketplace/buyers (buyers.view). */
 export interface AdminBuyerListItemDto {
   buyerId: Guid;
+  /** v1.2 §36 / DEC08-05: SELLER_COMPANY_KYC_REUSE | SELLER_IDENTITY_VERIFICATION_REUSE | INDEPENDENT_BUYER_VERIFICATION */
+  verificationProvenance?: string | null;
+  isVerificationReused?: boolean;
+  reusedSellerId?: Guid | null;
   legalName: string;
   tradingName: string;
   fullName: string | null;
@@ -1015,6 +1019,10 @@ export interface BuyerDocumentResponse {
 /** C#: BuyerProfileDto — GET /api/v1/admin/marketplace/buyers/{buyerId}; also returned by verify / reject / suspend. */
 export interface AdminBuyerProfileDto {
   buyerId: Guid;
+  /** v1.2 §36 / DEC08-05: SELLER_COMPANY_KYC_REUSE | SELLER_IDENTITY_VERIFICATION_REUSE | INDEPENDENT_BUYER_VERIFICATION */
+  verificationProvenance?: string | null;
+  isVerificationReused?: boolean;
+  reusedSellerId?: Guid | null;
   organizationId: Guid;
   organizationType: string;
   legalName: string | null;

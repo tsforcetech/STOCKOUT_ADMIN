@@ -59,7 +59,13 @@ export const canSuspendBuyer = (b: BuyerLike) => b.orgStatus !== "SUSPENDED" && 
 
 const ID_TYPES = new Set<string>([...BUYER_ID_DOCUMENT_TYPES, "GOVERNMENT_ID", "OTHER_GOVERNMENT_ID"]);
 export const isIdentityDocument = (d: { documentType: string }) => ID_TYPES.has(d.documentType.toUpperCase());
-const docTypeLabel = (t: string | null | undefined) => (t ? ({ EMIRATES_ID: "Emirates ID", PASSPORT: "Passport", NATIONAL_ID: "National ID", GOVERNMENT_ID: "Government ID", OTHER_GOVERNMENT_ID: "Government ID" }[t.toUpperCase()] ?? humanize(t)) : "—");
+const docTypeLabel = (t: string | null | undefined) => (t ? ({ EMIRATES_ID: "Emirates ID", PASSPORT: "Passport", NATIONAL_ID: "National ID", GOVERNMENT_ID: "Government ID", OTHER_GOVERNMENT_ID: "Government ID", SELLER_TRADE_LICENSE: "Seller trade licence (company KYC)" }[t.toUpperCase()] ?? humanize(t)) : "—");
+const PROVENANCE: Record<string, string> = {
+  SELLER_COMPANY_KYC_REUSE: "Seller company KYC (owner of a verified seller)",
+  SELLER_IDENTITY_VERIFICATION_REUSE: "Seller account personal ID",
+  INDEPENDENT_BUYER_VERIFICATION: "Buyer's own ID",
+};
+const provenanceLabel = (p: string | null | undefined, reused?: boolean) => (p ? (PROVENANCE[p.toUpperCase()] ?? humanize(p)) : reused ? "Seller account" : null);
 
 const MESSAGES: Record<string, string> = {
   MANDATORY_KYC_DOCUMENTS_INCOMPLETE: "Can't approve: verify the buyer's identity document first. Exactly one qualifying ID must be reviewed as verified.",
@@ -200,6 +206,10 @@ function BuyerReviewDialog({ buyerId, onClose }: { buyerId: string | null; onClo
                     items={[
                       { label: "Full name", value: b.fullName },
                       { label: "Nationality", value: b.nationality },
+                      ...(provenanceLabel(b.verificationProvenance, b.isVerificationReused)
+                        ? [{ label: "Verified through", value: provenanceLabel(b.verificationProvenance, b.isVerificationReused) }]
+                        : []),
+                      ...(b.reusedSellerId ? [{ label: "Reused seller", value: <span className="font-mono text-xs">{b.reusedSellerId}</span> }] : []),
                       { label: "ID type", value: docTypeLabel(b.documentType) },
                       { label: "Document number", value: b.documentNumber },
                       { label: "Issuing country", value: b.issuingCountry },

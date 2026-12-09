@@ -51,7 +51,7 @@ function matchesTab(b: AdminBuyerListItemDto, tab: TabValue): boolean {
   }
 }
 
-const ID_LABEL: Record<string, string> = { EMIRATES_ID: "Emirates ID", PASSPORT: "Passport", NATIONAL_ID: "National ID" };
+const ID_LABEL: Record<string, string> = { EMIRATES_ID: "Emirates ID", PASSPORT: "Passport", NATIONAL_ID: "National ID", SELLER_TRADE_LICENSE: "Seller trade licence" };
 
 function BuyersContent() {
   const review = useBuyerReview();
@@ -84,6 +84,8 @@ function BuyersContent() {
         { header: "Issuing country", value: (b) => b.issuingCountry },
         { header: "Verification", value: (b) => b.verificationStatus },
         { header: "Re-verification required", value: (b) => (b.requiresReverification ? "Yes" : "No") },
+        { header: "Verification source", value: (b) => b.verificationProvenance ?? "" },
+        { header: "Reused seller ID", value: (b) => b.reusedSellerId ?? "" },
         { header: "Account", value: (b) => b.orgStatus },
         { header: "Submitted (UTC)", value: (b) => b.submittedAtUtc },
         { header: "Verified (UTC)", value: (b) => b.verifiedAtUtc },
@@ -118,6 +120,7 @@ function BuyersContent() {
           <span className="flex flex-wrap items-center gap-1.5">
             <StatusBadge value={row.original.verificationStatus} />
             {row.original.requiresReverification && <Badge tone="warning">Re-verify</Badge>}
+            {row.original.isVerificationReused && <Badge tone="neutral">Via seller account</Badge>}
           </span>
         ),
       },
