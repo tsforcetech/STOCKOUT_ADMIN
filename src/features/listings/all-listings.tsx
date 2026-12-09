@@ -2,7 +2,7 @@ import * as React from "react";
 import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ArrowRightIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, PencilSimpleIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon } from "@phosphor-icons/react";
 import { BulkBar, BulkButton, SectionCard, Toolbar, RefreshButton, RowAction } from "@/components/common/section-card";
 import { FilterPills } from "@/components/common/filter-pills";
 import { StatCards, type StatItem } from "@/components/common/stat-cards";
@@ -27,6 +27,8 @@ import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { PersonText, fmtUtc, useSellerNames } from "./shared";
 import { listingKeys } from "./queries";
 import { BulkModerationDialog, type BulkMode, type BulkTarget } from "./bulk-actions";
+import { EditListingDialog } from "./edit-listing";
+import { BulkEditDialog, JobProgress, rememberedJob, useBulkJob } from "./bulk-edit";
 
 /** Quick views over the F2-A filters. `null` = no filter. */
 const VIEWS: Array<{ key: string; label: string; status?: AdminListingStatus; moderationStatus?: AdminListingModerationStatus }> = [
@@ -160,6 +162,14 @@ export function AllListings() {
   const setDialogMode = (mode: BulkMode) => setDialog({ mode, open: true });
   React.useEffect(() => setSelection({}), [view.key, state.page, state.pageSize]);
   const eligible = (i: AdminListingItem) => !!i.currentDraftVersionId && (bulkMode === "approve" ? i.currentDraftVersionStatus === "UNDER_REVIEW" : i.isApprovedAwaitingPublication);
+  // E9: bulk edit is offered when the server lists BULK_EDIT for this admin; single edit per row on EDIT.
+  const canBulkEdit = list.data?.allowedOperations?.includes("BULK_EDIT") === true;
+  const selecting = !!bulkMode || canBulkEdit;
+  const selectedIds = items.filter((i) => selection[i.listingId]).map((i) => i.listingId);
+  const [editing, setEditing] = React.useState<string | null>(null);
+  const [bulkEditOpen, setBulkEditOpen] = React.useState(false);
+  const [jobId, setJobId] = React.useState<string | null>(() => rememberedJob.get());
+  const job = useBulkJob(jobId);
   const selected: BulkTarget[] = items
     .filter((i) => selection[i.listingId] && eligible(i))
     .map((i) => ({ listingId: i.listingId, versionId: i.currentDraftVersionId!, title: i.title, requiresPhysicalInspection: i.requiresPhysicalInspection }));
@@ -224,7 +234,12 @@ export function AllListings() {
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
         cell: ({ row }) => (
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-1">
+            {row.original.allowedOperations?.includes("EDIT") && (
+              <RowAction label="Edit listing" onClick={() => setEditing(row.original.listingId)}>
+                <PencilSimpleIcon />
+              </RowAction>
+            )}
             <RowAction label={row.original.isApprovedAwaitingPublication ? "Open to publish" : "Open listing"} onClick={() => open(row.original)} disabled={!versionToOpen(row.original)}>
               {row.original.isApprovedAwaitingPublication ? <RocketLaunchIcon /> : <ArrowRightIcon />}
             </RowAction>
@@ -357,21 +372,34 @@ export function AllListings() {
           }
         />
 
-        {bulkMode && (
-          <BulkBar count={selected.length} total={items.length} onClear={() => setSelection({})}>
-            <BulkButton onClick={() => setDialogMode(bulkMode)}>{bulkMode === "approve" ? "Approve Selected" : "Publish Selected"}</BulkButton>
+        {job.data && (
+          <div className="mb-3">
+            <JobProgress
+              job={job.data}
+              onDismiss={() => {
+                rememberedJob.set(null);
+                setJobId(null);
+                void list.refetch();
+              }}
+            />
+          </div>
+        )}
+        {selecting && (
+          <BulkBar count={bulkMode ? selected.length : selectedIds.length} total={items.length} onClear={() => setSelection({})}>
+            {bulkMode && <BulkButton onClick={() => setDialogMode(bulkMode)}>{bulkMode === "approve" ? "Approve Selected" : "Publish Selected"}</BulkButton>}
             {bulkMode === "approve" && <BulkButton onClick={() => setDialogMode("reject")}>Reject Selected</BulkButton>}
+            {canBulkEdit && <BulkButton onClick={() => setBulkEditOpen(true)}>Edit Selected</BulkButton>}
           </BulkBar>
         )}
         {state.layout === "grid" ? (
           <ListingGrid
-            selection={bulkMode ? selection : null}
+            selection={selecting ? selection : null}
             onSelectionChange={setSelection}
             items={items} loading={list.isLoading} error={list.error} onRetry={() => void list.refetch()} onOpen={open} sellerNames={sellerNames} pagination={pagination} hasFilters={hasFilters || view.key !== "all"} />
         ) : (
           <DataTable
             caption="Listings"
-            selectable={!!bulkMode}
+            selectable={selecting}
             rowSelection={selection}
             onRowSelectionChange={setSelection}
             columns={columns}
@@ -389,6 +417,18 @@ export function AllListings() {
           />
         )}
       </SectionCard>
+      <EditListingDialog listingId={editing} open={!!editing} onOpenChange={(o) => !o && setEditing(null)} />
+      {canBulkEdit && (
+        <BulkEditDialog
+          listingIds={selectedIds}
+          open={bulkEditOpen}
+          onOpenChange={setBulkEditOpen}
+          onStarted={(id) => {
+            setJobId(id);
+            setSelection({});
+          }}
+        />
+      )}
       {bulkMode && <BulkModerationDialog mode={dialog.mode} targets={selected} open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />}
     </>
   );

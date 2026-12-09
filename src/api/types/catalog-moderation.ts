@@ -1019,6 +1019,8 @@ export interface AdminListingItem {
   createdAtUtc: IsoDateTime;
   updatedAtUtc: IsoDateTime | null;
   publishedAtUtc: IsoDateTime | null;
+  /** E9: "EDIT" when this admin may edit this listing now. */
+  allowedOperations?: string[] | null;
 }
 
 export interface AdminListingListResponse {
@@ -1026,4 +1028,6 @@ export interface AdminListingListResponse {
   page: number;
   pageSize: number;
   totalCount: number;
+  /** E9: "BULK_EDIT" when this admin may bulk-edit. */
+  allowedOperations?: string[] | null;
 }

@@ -1,0 +1,180 @@
+/** E9 admin listing management (catalog-listing AdminListingDtos.cs @157cd20). Envelope-wrapped responses. */
+
+export interface AdminListingVersionDto {
+  listingVersionId: string;
+  versionNumber: number;
+  status: string;
+  requiresPhysicalInspection: boolean;
+  categoryId: string;
+  title: string;
+  description: string | null;
+  pricingMode: string;
+  currency: string;
+  basePrice: number;
+  brandId: string | null;
+  conditionId: string | null;
+  gradeId: string | null;
+  quantityUnitId: string | null;
+  location: { countryCode: string | null; stateOrEmirate: string | null; city: string | null } | null;
+}
+
+export interface AdminListingInventoryDto {
+  listingId: string;
+  onHandQuantity: number;
+  reservedQuantity: number;
+  sellableQuantity: number;
+  quantityUnitId: string | null;
+  rowVersion: string | null;
+}
+
+export interface AdminListingAuditLogDto {
+  auditId: string;
+  adminUserId: string;
+  listingId: string;
+  sellerId: string;
+  action: string;
+  reason: string;
+  changedFieldsJson: string;
+  draftVersionId: string | null;
+  publishedVersionId: string | null;
+  correlationId: string | null;
+  bulkJobId: string | null;
+  occurredAtUtc: string;
+}
+
+export interface AdminListingDetailResponse {
+  listingId: string;
+  sellerId: string;
+  listingNumber: string;
+  status: string;
+  currentDraftVersionId: string | null;
+  publishedVersionId: string | null;
+  expiresAtUtc: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string | null;
+  publishedAtUtc: string | null;
+  rowVersion: string;
+  currentDraftVersion: AdminListingVersionDto | null;
+  publishedVersion: AdminListingVersionDto | null;
+  inventory: AdminListingInventoryDto | null;
+  auditHistory: AdminListingAuditLogDto[];
+  allowedOperations: string[];
+}
+
+/** Target statuses the server accepts: ACTIVE (= PUBLISHED), PAUSED (= SUSPENDED), ARCHIVED. */
+export type AdminListingTargetStatus = "ACTIVE" | "PAUSED" | "ARCHIVED";
+
+/** Only the fields being changed are sent: an omitted field stays as it is. */
+export interface AdminEditListingRequest {
+  title?: string;
+  description?: string | null;
+  price?: number;
+  stockQuantity?: number;
+  status?: AdminListingTargetStatus;
+  publishIfEligible?: boolean;
+  reason: string;
+  rowVersion: string;
+}
+
+export type AdminEditResultingState = "DRAFT_SAVED" | "APPROVAL_REQUIRED" | "PUBLICATION_REQUIRED" | "PUBLISHED_ACTIVE" | "PAUSED" | "ARCHIVED";
+
+export interface AdminEditListingResponse {
+  listingId: string;
+  status: string;
+  resultingState: AdminEditResultingState | string;
+  resultingStateMessage: string;
+  draftVersionId: string | null;
+  publishedVersionId: string | null;
+  rowVersion: string;
+  auditId: string | null;
+  allowedOperations: string[];
+}
+
+/** Exactly one price operation. */
+export interface AdminBulkPriceChange {
+  setPrice?: number;
+  increasePct?: number;
+  decreasePct?: number;
+  increaseAmount?: number;
+  decreaseAmount?: number;
+}
+export type AdminBulkPriceOp = keyof AdminBulkPriceChange;
+
+export interface AdminBulkChanges {
+  price?: AdminBulkPriceChange;
+  stockQuantity?: number;
+  status?: AdminListingTargetStatus;
+}
+
+export interface AdminBulkPreviewRequest {
+  listingIds: string[];
+  changes: AdminBulkChanges;
+  reason: string;
+  dryRun: true;
+}
+/** Execution sends only the frozen preview: never a new selection or new changes. */
+export interface AdminBulkExecuteRequest {
+  previewToken: string;
+  reason: string;
+  dryRun: false;
+}
+
+export interface AdminBulkPreviewItemDto {
+  listingId: string;
+  title: string;
+  oldPrice: number | null;
+  newPrice: number | null;
+  oldCategoryId: string | null;
+  newCategoryId: string | null;
+  oldBrandId: string | null;
+  newBrandId: string | null;
+  oldStockQuantity: number | null;
+  newStockQuantity: number | null;
+  oldStatus: string | null;
+  newStatus: string | null;
+  rowVersion: string;
+  requiredState: string | null;
+  canUpdate: boolean;
+  blockedReason: string | null;
+  validationErrors: { field?: string | null; code?: string | null; message?: string | null }[];
+}
+
+export interface AdminBulkUpdateResponse {
+  dryRun: boolean;
+  previewToken: string | null;
+  previewExpiresAtUtc: string | null;
+  jobId: string | null;
+  jobStatus: string | null;
+  totalSelected: number;
+  eligibleCount: number;
+  blockedCount: number;
+  items: AdminBulkPreviewItemDto[];
+}
+
+export interface AdminBulkJobItemDto {
+  listingId: string;
+  sellerId: string;
+  status: string;
+  errorCode: string | null;
+  errorMessage: string | null;
+  resultingState: string | null;
+  processedAtUtc: string | null;
+}
+
+export interface AdminBulkJobStatusResponse {
+  jobId: string;
+  jobStatus: string;
+  reason: string;
+  totalSelected: number;
+  pendingCount: number;
+  processedCount: number;
+  successfulCount: number;
+  failedCount: number;
+  skippedCount: number;
+  createdAtUtc: string;
+  startedAtUtc: string | null;
+  completedAtUtc: string | null;
+  page: number;
+  pageSize: number;
+  items: AdminBulkJobItemDto[];
+}

@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import ListingsPage from "../listings-page";
+import { RequireAuth } from "@/lib/auth/guards";
+import { renderWithApp, sessionRoutes } from "@/test/render";
+import { mockFetch, type MockRoute } from "@/test/http";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  localStorage.clear();
+});
+
+const L1 = "11111111-1111-1111-1111-111111111111";
+const L2 = "66666666-6666-6666-6666-666666666666";
+const item = (listingId: string, title: string, ops: string[] = ["EDIT"]) => ({
+  listingId, sellerId: "22222222-2222-2222-2222-222222222222", listingNumber: `LST-${listingId.slice(0, 8)}`, title, categoryId: "c", categoryName: "Pipes", status: "PUBLISHED",
+  currentDraftVersionId: null, currentDraftVersionStatus: null, publishedVersionId: "55555555-5555-5555-5555-555555555555", primaryFileAssetId: null, requiresPhysicalInspection: false,
+  isApprovedAwaitingPublication: false, isApprovedAwaitingInitialPublication: false, isApprovedAwaitingReplacementPublication: false, createdAtUtc: "2026-10-20T08:00:00", updatedAtUtc: null, publishedAtUtc: "2026-10-21T08:00:00",
+  allowedOperations: ops,
+});
+const detail = {
+  listingId: L1, sellerId: "s", listingNumber: "LST-11111111", status: "PUBLISHED", currentDraftVersionId: null, publishedVersionId: "v", expiresAtUtc: null, createdAtUtc: "2026-10-20T08:00:00", updatedAtUtc: null, publishedAtUtc: null,
+  rowVersion: "AAAAAAAAB9E=", currentDraftVersion: null,
+  publishedVersion: { listingVersionId: "v", versionNumber: 1, status: "PUBLISHED", requiresPhysicalInspection: false, categoryId: "c", title: "GI Pipe 2in", description: "Galvanised", pricingMode: "FIXED", currency: "AED", basePrice: 100, brandId: null, conditionId: null, gradeId: null, quantityUnitId: null, location: null },
+  inventory: { listingId: L1, onHandQuantity: 50, reservedQuantity: 5, sellableQuantity: 45, quantityUnitId: null, rowVersion: null },
+  attributes: [], media: [], auditHistory: [], allowedOperations: ["EDIT"],
+};
+const routes = [
+  { element: <RequireAuth />, children: [{ path: "/listings", element: <ListingsPage /> }] },
+  { path: "/login", element: <div>login</div> },
+];
+const ok = <T,>(data: T) => ({ body: { success: true, data } });
+
+function api(extra: MockRoute[], listOps: string[] = ["BULK_EDIT"]) {
+  return mockFetch([
+    ...sessionRoutes(["catalog:listings:view"]),
+    { method: "GET", path: "/api/v1/admin/catalog/categories", respond: () => ok([]) },
+    { method: "GET", path: "/api/v1/admin/catalog/listings", respond: () => ok({ items: [item(L1, "GI Pipe 2in"), item(L2, "GI Elbow", [])], page: 1, pageSize: 20, totalCount: 2, allowedOperations: listOps }) },
+    ...extra,
+  ]);
+}
+
+describe("E9 admin listing edit", () => {
+  it("edits only the changed fields with a reason and the listing rowVersion; shows the server's resulting state", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const { calls } = api([
+      { method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(detail) },
+      { method: "PATCH", path: `/api/v1/admin/listings/${L1}`, respond: () => ok({ listingId: L1, status: "PUBLISHED", resultingState: "APPROVAL_REQUIRED", resultingStateMessage: "Approval required", draftVersionId: "d", publishedVersionId: "v", rowVersion: "AAAAAAAAB9I=", auditId: "a", allowedOperations: ["EDIT"] }) },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    // EDIT only where the server allows it.
+    expect(screen.getAllByRole("button", { name: "Edit listing" })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Edit listing" }));
+    const dlg = await screen.findByRole("dialog");
+    const price = await within(dlg).findByLabelText(/Price \(AED\)/);
+    expect(price).toHaveValue(100);
+    await userEvent.clear(price);
+    await userEvent.type(price, "120");
+    const save = within(dlg).getByRole("button", { name: "Save changes" });
+    expect(save).toBeDisabled(); // reason missing
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Seller-confirmed correction");
+    await userEvent.click(save);
+    expect(await within(dlg).findByText("Approval required")).toBeInTheDocument();
+    const patch = calls.find((c) => c.method === "PATCH")!;
+    expect(patch.body).toEqual({ price: 120, reason: "Seller-confirmed correction", rowVersion: "AAAAAAAAB9E=" });
+    expect(patch.headers.get("X-Idempotency-Key")).toBeTruthy();
+  });
+
+  it("bulk edit: previews on the server, applies exactly the preview token with an idempotency key, then follows the job", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    let jobPolls = 0;
+    const { calls } = api([
+      {
+        method: "POST",
+        path: "/api/v1/admin/listings/bulk-update",
+        respond: ({ body }) =>
+          (body as { dryRun: boolean }).dryRun
+            ? ok({ dryRun: true, previewToken: "tok-1", previewExpiresAtUtc: "2999-01-01T00:00:00Z", jobId: null, jobStatus: null, totalSelected: 2, eligibleCount: 1, blockedCount: 1, items: [
+                { listingId: L1, title: "GI Pipe 2in", oldPrice: 100, newPrice: 110, oldStockQuantity: null, newStockQuantity: null, oldStatus: null, newStatus: null, rowVersion: "r", requiredState: "APPROVAL_REQUIRED", canUpdate: true, blockedReason: null, validationErrors: [] },
+                { listingId: L2, title: "GI Elbow", oldPrice: 50, newPrice: null, oldStockQuantity: null, newStockQuantity: null, oldStatus: null, newStatus: null, rowVersion: "r", requiredState: null, canUpdate: false, blockedReason: "Listing is archived", validationErrors: [] },
+              ] })
+            : ok({ dryRun: false, previewToken: "tok-1", previewExpiresAtUtc: null, jobId: "job-1", jobStatus: "QUEUED", totalSelected: 1, eligibleCount: 1, blockedCount: 0, items: [] }),
+      },
+      {
+        method: "GET",
+        path: "/api/v1/admin/listings/bulk-update/job-1",
+        respond: () => (jobPolls++, ok({ jobId: "job-1", jobStatus: "COMPLETED", reason: "x", totalSelected: 1, pendingCount: 0, processedCount: 1, successfulCount: 1, failedCount: 0, skippedCount: 0, createdAtUtc: "2026-12-09T10:00:00Z", startedAtUtc: null, completedAtUtc: "2026-12-09T10:01:00Z", page: 1, pageSize: 50, items: [] })),
+      },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    for (const cb of screen.getAllByRole("checkbox", { name: "Select row" })) await userEvent.click(cb);
+    await userEvent.click(screen.getByRole("button", { name: "Edit Selected" }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.click(within(dlg).getByRole("combobox", { name: "Price" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Increase by %" }));
+    await userEvent.type(within(dlg).getByLabelText(/Amount/), "10");
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Seasonal adjustment");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Preview changes" }));
+    const table = await within(dlg).findByRole("table", { name: "Bulk edit preview" });
+    expect(within(table).getByText("Listing is archived")).toBeInTheDocument();
+    const bulk = () => calls.filter((c) => c.url.pathname.endsWith("/bulk-update"));
+    const preview = bulk()[0]!;
+    expect(preview.body).toEqual({ listingIds: [L1, L2], changes: { price: { increasePct: 10 } }, reason: "Seasonal adjustment", dryRun: true });
+    await userEvent.click(within(dlg).getByRole("button", { name: "Apply to 1 listing" }));
+    expect(await screen.findByText(/Bulk edit completed/)).toBeInTheDocument();
+    const exec = bulk()[1]!;
+    expect(exec.body).toEqual({ previewToken: "tok-1", reason: "Seasonal adjustment", dryRun: false });
+    expect(exec.headers.get("X-Idempotency-Key")).toMatch(/^admin_lst_bulk_/);
+    expect(localStorage.getItem("stockout.admin.listingBulkJob")).toBe("job-1");
+    expect(jobPolls).toBeGreaterThan(0);
+  });
+
+  it("no selection or Edit Selected when the server doesn't allow BULK_EDIT", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    api([], []);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Select row" })).toBeNull());
+  });
+});
