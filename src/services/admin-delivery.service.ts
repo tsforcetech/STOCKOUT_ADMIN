@@ -25,6 +25,9 @@ const opt = (v: string | undefined) => v || undefined;
 export const adminDeliveryService = {
   updateFulfillment: (subOrderId: string, body: UpdateFulfillmentStatusRequest) => http.post<AdminSubOrderDto>(`${base}/suborders/${seg(subOrderId)}/fulfillment`, body),
   evidence: (subOrderId: string, signal?: AbortSignal) => http.get<OrderDeliveryEvidenceDto[]>(`${base}/suborders/${seg(subOrderId)}/evidence`, { signal }),
+  /** E2: verifies a recorded proof and sets the sub-order's verified-proof flag (opens buyer acceptance). If-Match = sub-order rowVersion. */
+  verifyEvidence: (subOrderId: string, evidenceId: string, rowVersion: string) =>
+    http.post<AdminSubOrderDto>(`${base}/suborders/${seg(subOrderId)}/evidence/${seg(evidenceId)}/verify`, undefined, { headers: { "If-Match": rowVersion } }),
   recordEvidence: (subOrderId: string, body: RecordDeliveryEvidenceRequest) => http.post<OrderDeliveryEvidenceDto>(`${base}/suborders/${seg(subOrderId)}/evidence`, body),
   /** Bare array; page ≥ 1, pageSize 1–100, optional status. */
   claims: (q: { page: number; pageSize: number; status?: string }, signal?: AbortSignal) =>

@@ -123,6 +123,39 @@ export interface AdminSubOrderDto {
   /** Base64 sub-order rowversion; sent as expectedRowVersion on a delivery update. */
   rowVersion: string;
   items: AdminOrderLineDto[];
+  /** E3: actual method/provider of this part (CARD/STRIPE, BANK_TRANSFER/ADCB…). */
+  paymentMethod?: string | null;
+  paymentProvider?: string | null;
+  /** E2: true once delivery/collection proof is verified on the sub-order itself (opens buyer acceptance). */
+  isDeliveryProofVerified?: boolean | null;
+  /** E5: who to call before confirming/rejecting for the seller. */
+  sellerContact?: AdminSellerContactDto | null;
+  /** E5: CONFIRM_FOR_SELLER / REJECT_FOR_SELLER when the server allows them now. */
+  allowedOperations?: string[] | null;
+}
+
+export interface AdminSellerContactDto {
+  sellerOrganizationId: string;
+  organizationName: string | null;
+  contactPersonName: string | null;
+  phoneNumber: string | null;
+  emailAddress: string | null;
+}
+
+/** AdminConfirmForSellerRequestDto (AdminOrderMonitoringDtos.cs). */
+export interface AdminConfirmForSellerRequest {
+  reason: string;
+  contactedSellerVia: string | null;
+  rowVersion: string;
+  idempotencyKey: string;
+}
+/** AdminRejectForSellerRequestDto: reasonCode left empty so the free-text reason is used (no invented code list). */
+export interface AdminRejectForSellerRequest {
+  reasonCode: string;
+  reason: string;
+  note: string | null;
+  rowVersion: string;
+  idempotencyKey: string;
 }
 
 export interface AdminOrderDto {

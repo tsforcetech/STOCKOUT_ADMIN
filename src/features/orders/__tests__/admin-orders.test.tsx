@@ -182,3 +182,75 @@ describe("bank transfer order: buyer proof is reachable from the order page", ()
     expect(screen.queryByText("Stripe payment")).not.toBeInTheDocument();
   });
 });
+
+describe("E5 accept / reject for the seller; E2 verify proof", () => {
+  const pending = (over: object = {}) => detail({ subOrders: [{ ...detail().order.subOrders[0], status: "PENDING_CONFIRMATION", sellerConfirmedAtUtc: null, rowVersion: "AAAAAAAAB9E=", sellerContact: { sellerOrganizationId: "o", organizationName: "Test Seller", contactPersonName: "Ali", phoneNumber: "+971500000000", emailAddress: null }, ...over }] });
+
+  it("accepts for the seller with how they were reached, a reason, the rowVersion and one idempotency key", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: pending({ allowedOperations: ["CONFIRM_FOR_SELLER", "REJECT_FOR_SELLER"] }) }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "POST", path: `${BASE}/suborders/s-1/confirm`, respond: () => ({ body: {} }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    expect(await screen.findByRole("link", { name: "+971500000000" })).toHaveAttribute("href", "tel:+971500000000");
+    await userEvent.click(screen.getByRole("button", { name: "Accept for seller" }));
+    const form = screen.getByRole("form", { name: "Accept for seller" });
+    const submit = within(form).getByRole("button", { name: "Accept for seller" });
+    expect(submit).toBeDisabled();
+    await userEvent.type(within(form).getByLabelText(/What did the seller say/), "Seller confirmed by phone");
+    await userEvent.click(submit);
+    await screen.findByText(/Accepted for the seller/);
+    const post = calls.find((c) => c.url.pathname.endsWith("/confirm"))!;
+    expect(post.headers.get("Idempotency-Key")).toMatch(/^admin_so_confirm_/);
+    expect(post.body).toMatchObject({ reason: "Seller confirmed by phone", contactedSellerVia: "PHONE", rowVersion: "AAAAAAAAB9E=" });
+    expect((post.body as { idempotencyKey: string }).idempotencyKey).toMatch(/^admin_so_confirm_/);
+  });
+
+  it("shows no buttons when the server doesn't allow acting for the seller", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: pending({ allowedOperations: [] }) }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    expect(await screen.findByText(/Ask the seller to accept or reject/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept for seller" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject for seller" })).not.toBeInTheDocument();
+  });
+
+  it("rejects with a free-text reason (no invented reason code)", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: pending({ allowedOperations: ["REJECT_FOR_SELLER"] }) }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "POST", path: `${BASE}/suborders/s-1/reject`, respond: () => ({ body: {} }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Reject for seller" }));
+    await userEvent.type(screen.getByLabelText(/Why is it rejected/), "Item sold elsewhere");
+    await userEvent.click(within(screen.getByRole("form", { name: "Reject for seller" })).getByRole("button", { name: "Reject for seller" }));
+    await screen.findByText(/Rejected for the seller/);
+    expect(calls.find((c) => c.url.pathname.endsWith("/reject"))!.body).toMatchObject({ reasonCode: "", reason: "Item sold elsewhere", rowVersion: "AAAAAAAAB9E=" });
+  });
+
+  it("verifies recorded proof on a delivered part with the sub-order rowVersion as If-Match", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const delivered = detail({ subOrders: [{ ...detail().order.subOrders[0], status: "DELIVERED", fulfillmentStatus: "DELIVERED", rowVersion: "AAAAAAAAB9E=", isDeliveryProofVerified: false }] });
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: delivered }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "GET", path: `${BASE}/suborders/s-1/evidence`, respond: () => ({ body: [{ evidenceId: "ev-1", subOrderId: "s-1", orderId: ORD, evidenceType: "STOCKOUT_DELIVERY_PROOF", fileAssetId: null, documentReference: "POD-1", recordedBy: "a", recordedAtUtc: "2026-12-01T09:00:00Z", verificationStatus: "VERIFIED", verifiedBy: "a", verifiedAtUtc: null, notes: null }] }) },
+      { method: "POST", path: `${BASE}/suborders/s-1/evidence/ev-1/verify`, respond: () => ({ body: {} }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Verify proof" }));
+    await waitFor(() => expect(calls.some((c) => c.url.pathname.endsWith("/verify"))).toBe(true));
+    expect(calls.find((c) => c.url.pathname.endsWith("/verify"))!.headers.get("If-Match")).toBe("AAAAAAAAB9E=");
+  });
+});

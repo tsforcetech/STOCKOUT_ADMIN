@@ -28,7 +28,7 @@ import {
 } from "@/services/non-card-payments.service";
 import { Notice, fmtUtc } from "@/features/listings/shared";
 import { Execution } from "./execution";
-import { ExecutionBlocked, ObligationActions, UnmatchedReceipts, VerifyEvidence } from "./non-card-actions";
+import { ExecutionBlocked, ObligationActions, UnmatchedReceipts, VerifyEvidence, VoidReceipt } from "./non-card-actions";
 
 /**
  * Bank transfer and cheque payments (PAYMENT-METHODS-01). Finance records here what it confirmed outside StockOut:
@@ -463,9 +463,16 @@ function PaymentDetail({ id, onClose }: { id: string; onClose: () => void }) {
                   <span className="text-xs text-muted-foreground">
                     value {fmtUtc(r.valueDateUtc)}
                   </span>
-                  <span className="ml-auto">
-                    <StatusBadge v={r.reconciliationStatus} />
+                  <span className="ml-auto flex items-center gap-2">
+                    {r.isVoided ? <StatusBadge v="VOIDED" /> : <StatusBadge v={r.reconciliationStatus} />}
+                    <VoidReceipt d={d} r={r} />
                   </span>
+                  {r.isVoided && (
+                    <span className="w-full text-xs text-muted-foreground">
+                      Voided {fmtUtc(r.voidedAtUtc ?? null)}
+                      {r.voidReason ? ` · ${r.voidReason}` : ""}
+                    </span>
+                  )}
                 </li>
               ))}
             </Section>

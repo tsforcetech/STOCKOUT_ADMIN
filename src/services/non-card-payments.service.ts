@@ -1,5 +1,7 @@
 import { http } from "@/lib/api/client";
 import type {
+  VoidPaymentReceiptRequest,
+  VoidPaymentReceiptResponse,
   AdminPaymentDashboardSummary,
   AdminPaymentDetailDto,
   AdminPaymentQueueQuery,
@@ -45,6 +47,8 @@ export const nonCardPaymentsService = {
   confirmChequeClearance: (obligationId: string, body: ConfirmChequeClearanceRequest) =>
     http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/cheque/clearance`, body),
   recordChequeReturn: (obligationId: string, body: RecordChequeReturnRequest) => http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/cheque/return`, body),
+  /** E4: void a wrongly recorded receipt (kept in history, never deleted); then re-record the correct one. */
+  voidReceipt: (receiptId: string, body: VoidPaymentReceiptRequest) => http.post<VoidPaymentReceiptResponse>(`${base}/non-card/receipts/${seg(receiptId)}/void`, body),
   confirmRefund: (obligationId: string, body: ConfirmNonCardRefundRequest) => http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/refunds/confirm`, body),
 };
 

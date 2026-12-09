@@ -237,7 +237,7 @@ export function availableSteps(d: AdminPaymentDetailDto) {
 }
 
 /** True when the server allows at least one Finance step on this payment. */
-export const financeActionsAllowed = (d: AdminPaymentDetailDto) => Object.values(availableSteps(d)).some(Boolean) || canRunOperation(d, "ACKNOWLEDGE_EVIDENCE");
+export const financeActionsAllowed = (d: AdminPaymentDetailDto) => Object.values(availableSteps(d)).some(Boolean) || canRunOperation(d, "ACKNOWLEDGE_EVIDENCE") || canRunOperation(d, "VOID_RECEIPT");
 
 function useReload(obligationId: string) {
   const qc = useQueryClient();
@@ -478,6 +478,25 @@ export function VerifyEvidence({ d, e }: { d: AdminPaymentDetailDto; e: PaymentE
   );
 }
 
+/** E4: void a wrong receipt. Offered only when the receipt says canVoid AND the payment allows VOID_RECEIPT. */
+export function VoidReceipt({ d, r }: { d: AdminPaymentDetailDto; r: ClearedPaymentReceiptDto }) {
+  const reload = useReload(d.summary.obligationId);
+  if (r.isVoided || r.canVoid !== true || !canRunOperation(d, "VOID_RECEIPT")) return null;
+  return (
+    <FinanceAction
+      label="Void"
+      title="Void this receipt"
+      tone="danger"
+      variant="danger-ghost"
+      statement={() => `Voids the receipt of ${formatMoney(r.receivedAmount, r.currency)} (bank ref ${r.externalTransactionRef}, account ${r.receivingAccountId}). It stays in the history marked void, and the amount no longer counts towards this payment. Record the correct receipt afterwards.`}
+      confirmLabel="Void receipt"
+      fields={[{ ...REASON, hint: "Why it was wrong. Kept in the payment's history." }]}
+      submit={(v, key) => nonCardPaymentsService.voidReceipt(r.receiptId, { reason: v.reason.trim(), idempotencyKey: key })}
+      onDone={reload}
+    />
+  );
+}
+
 const ALLOCATABLE_EXCLUDED = ["EXPIRED", "CLEARED", "REFUNDED", "PAYMENT_REJECTED", "CANCELLED", "RETURNED", "STOPPED_OR_CANCELLED"];
 
 /** Money on the bank statement that matched no payment reference: record it, then allocate it to a payment. */
@@ -612,7 +631,7 @@ export function ExecutionBlocked({ d }: { d: AdminPaymentDetailDto }) {
       <Notice tone="danger" title="Receipt recorded against the wrong account">
         A receipt{wrong ? ` (bank ref ${wrong.externalTransactionRef})` : ""} was recorded with receiving account &ldquo;{wrong?.receivingAccountId ?? "?"}&rdquo;
         {expected ? `, but this order's money goes to ${expected}` : ""}, so the server put the payment in reconciliation. The order won&apos;t go ahead until it&apos;s
-        resolved. There&apos;s no correction step on the server yet: don&apos;t record another receipt; ask the backend team to correct it.
+        resolved. {canRunOperation(d, "VOID_RECEIPT") && wrong?.canVoid ? "Void the wrong receipt below, then record the correct one." : "Don't record another receipt; this one can't be voided here, so ask the backend team to correct it."}
       </Notice>
     );
   }

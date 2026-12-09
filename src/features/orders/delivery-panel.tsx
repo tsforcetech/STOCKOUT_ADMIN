@@ -11,6 +11,7 @@ import type { AdminSubOrderDto } from "@/api/types/admin-orders";
 import { adminDeliveryKeys, adminDeliveryService } from "@/services/admin-delivery.service";
 import { adminOrderKeys } from "@/services/admin-orders.service";
 import { fmtUtc } from "@/features/listings/shared";
+import { ADMIN_ORDER_MESSAGES } from "./order-labels";
 
 const norm = (v: string | null | undefined) => (v ?? "").toUpperCase().replace(/[^A-Z]/g, "");
 const is = (v: string | null | undefined, name: string) => norm(v) === norm(name);
@@ -24,7 +25,7 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: "Updating deliveries needs Platform Admin authority.",
   LIFECYCLE_ERROR: "The delivery update was refused. Reload the order and check its current step.",
 };
-const message = (e: unknown) => (isApiError(e) && e.code && MESSAGES[e.code]) || (isApiError(e) ? e.message : "Something went wrong.");
+const message = (e: unknown) => (isApiError(e) && e.code && (MESSAGES[e.code] ?? ADMIN_ORDER_MESSAGES[e.code])) || (isApiError(e) ? e.message : "Something went wrong.");
 
 const STEP: Record<FulfillmentTarget, { label: string; text: string; proof: "required" | "optional" }> = {
   PREPARING: { label: "Mark preparing", text: "The seller is getting the goods ready for collection by the freight team.", proof: "optional" },
@@ -147,7 +148,24 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
   const [notes, setNotes] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [verifying, setVerifying] = React.useState<string | null>(null);
   if (!show) return null;
+
+  // E2: the sub-order's own flag is what opens buyer acceptance; an evidence row marked VERIFIED alone isn't enough.
+  const proofVerified = so.isDeliveryProofVerified === true;
+  const canVerify = is(so.status, "DELIVERED") && !proofVerified;
+  const verify = async (evidenceId: string) => {
+    setVerifying(evidenceId);
+    setError(null);
+    try {
+      await adminDeliveryService.verifyEvidence(so.subOrderId, evidenceId, so.rowVersion);
+      await Promise.all([qc.invalidateQueries({ queryKey: adminDeliveryKeys.evidence(so.subOrderId) }), qc.invalidateQueries({ queryKey: adminOrderKeys.all })]);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setVerifying(null);
+    }
+  };
 
   const add = async () => {
     setBusy(true);
@@ -167,7 +185,14 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
   const items = q.data ?? [];
   return (
     <div className="space-y-2 border-t border-border px-4 py-3 text-sm">
-      <p className="text-xs font-medium text-muted-foreground">Delivery proof</p>
+      <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+        Delivery proof
+        {proofVerified && (
+          <span className="inline-flex items-center gap-1 text-success">
+            <CheckCircleIcon aria-hidden /> Verified · buyer can accept
+          </span>
+        )}
+      </p>
       {q.isLoading ? (
         <p className="text-muted-foreground">Loading…</p>
       ) : q.error ? (
@@ -180,6 +205,11 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
               <span className="text-xs text-muted-foreground">
                 {e.evidenceType.replace(/_/g, " ").toLowerCase()} · {e.verificationStatus.toLowerCase()} · {fmtUtc(e.recordedAtUtc)}
               </span>
+              {canVerify && !["REJECTED", "INVALID", "VOIDED"].includes(e.verificationStatus.toUpperCase()) && (
+                <Button size="sm" variant="secondary" className="h-6 px-2 text-xs" loading={verifying === e.evidenceId} disabled={!!verifying} onClick={() => void verify(e.evidenceId)}>
+                  Verify proof
+                </Button>
+              )}
               {e.notes && <span className="w-full text-xs text-muted-foreground">{e.notes}</span>}
             </li>
           ))}

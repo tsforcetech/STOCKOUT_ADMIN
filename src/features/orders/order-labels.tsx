@@ -107,6 +107,14 @@ export const showFulfilmentBadge = (status: string, fulfillmentStatus: string | 
 export const canCancelOrder = (status: string, captured: boolean, capturedAmount = 0) => (status === "PENDING_CONFIRMATION" || status === "CONFIRMED") && !captured && !(capturedAmount > 0);
 
 export const ADMIN_ORDER_MESSAGES: Record<string, string> = {
+  INVALID_SUB_ORDER_STATE: "This part is no longer waiting for the seller. Refresh the page to see its current state.",
+  ORDER_EXPIRED_OR_CANCELLED: "This order is cancelled or its payment has expired, so it can't be accepted or rejected now.",
+  MANDATORY_ADMIN_REASON: "Write what the seller told you.",
+  MANDATORY_REJECTION_REASON: "Write why it is rejected.",
+  CONCURRENCY_CONFLICT: "Someone else changed this order just now. Refresh and try again.",
+  INVALID_EVIDENCE_STATUS: "This proof was rejected or voided, so it can't be verified.",
+  INVALID_EVIDENCE_TYPE: "This kind of proof doesn't match how the order is fulfilled (delivery vs collection).",
+  MISSING_DELIVERY_TIMESTAMP: "Mark the part as delivered (with the delivery time) before verifying its proof.",
   ORDER_FULFILLMENT_IN_PROGRESS: "A seller has already started fulfilling this order, so it can't be cancelled here.",
   ORDER_PAYMENT_ALREADY_CAPTURED: "The payment has already been captured. Cancelling now needs a refund, which isn't available here.",
   PAYMENT_ALREADY_CAPTURED: "Stripe says this payment was already captured, so it can't be voided.",

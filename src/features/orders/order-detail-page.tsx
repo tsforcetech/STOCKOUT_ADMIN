@@ -8,7 +8,7 @@ import { CopyButton } from "@/components/common/copy-button";
 import { FormField } from "@/components/forms/form-field";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/misc";
-import { Textarea } from "@/components/ui/input";
+import { NativeSelect, Textarea } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { ErrorState, PageSkeleton } from "@/components/feedback/states";
 import { isApiError } from "@/lib/api/errors";
@@ -70,24 +70,161 @@ function SellerPart({ so, currency, orderId }: { so: AdminSubOrderDto; currency:
         <span className="font-medium">Seller total {formatMoney(so.subOrderTotal, currency)}</span>
       </div>
       {so.sellerRejectionReason && <p className="border-t border-border px-4 py-2 text-sm text-danger">Reason: {so.sellerRejectionReason}</p>}
-      {so.status === "PENDING_CONFIRMATION" && <AwaitingSeller so={so} />}
+      {so.status === "PENDING_CONFIRMATION" && <ActForSeller so={so} />}
       <DeliveryUpdate orderId={orderId} so={so} />
       <DeliveryProof so={so} />
     </div>
   );
 }
 
-/**
- * Before the seller accepts, admins have no action here: the backend has no "accept for the seller" route yet
- * (escalation CONFIRM_OVERRIDE is switched off as unapproved). Say so instead of showing nothing.
- */
-function AwaitingSeller({ so }: { so: AdminSubOrderDto }) {
+const VIA = [
+  { value: "PHONE", label: "Phone call" },
+  { value: "EMAIL", label: "Email" },
+  { value: "WHATSAPP", label: "WhatsApp" },
+  { value: "IN_PERSON", label: "In person" },
+];
+
+function SellerContact({ so }: { so: AdminSubOrderDto }) {
+  const c = so.sellerContact;
+  if (!c) return null;
+  const rows = [
+    c.contactPersonName && { k: "Contact", v: c.contactPersonName },
+    c.phoneNumber && { k: "Phone", v: <a className="text-primary underline" href={`tel:${c.phoneNumber}`}>{c.phoneNumber}</a> },
+    c.emailAddress && { k: "Email", v: <a className="text-primary underline" href={`mailto:${c.emailAddress}`}>{c.emailAddress}</a> },
+  ].filter(Boolean) as { k: string; v: React.ReactNode }[];
   return (
-    <div className="border-t border-border px-4 py-3">
+    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm" aria-label="Seller contact">
+      {rows.length ? (
+        rows.map((r) => (
+          <React.Fragment key={r.k}>
+            <dt className="text-muted-foreground">{r.k}</dt>
+            <dd className="min-w-0 break-words">{r.v}</dd>
+          </React.Fragment>
+        ))
+      ) : (
+        <dd className="col-span-2 text-muted-foreground">No phone or email on file for {c.organizationName || "this seller"}.</dd>
+      )}
+    </dl>
+  );
+}
+
+/**
+ * E5: while a part waits for the seller, an admin can call the seller and accept or reject it for them. Buttons show
+ * only when the server lists CONFIRM_FOR_SELLER / REJECT_FOR_SELLER for this part (closed escalation, cancelled or
+ * expired order → none). Each attempt keeps one idempotency key for retries and sends the part's rowVersion.
+ */
+function ActForSeller({ so }: { so: AdminSubOrderDto }) {
+  const qc = useQueryClient();
+  const ops = so.allowedOperations ?? [];
+  const canConfirm = ops.includes("CONFIRM_FOR_SELLER");
+  const canReject = ops.includes("REJECT_FOR_SELLER");
+  const [mode, setMode] = React.useState<"confirm" | "reject" | null>(null);
+  const [via, setVia] = React.useState("PHONE");
+  const [reason, setReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<unknown>(null);
+  const [done, setDone] = React.useState<string | null>(null);
+  const key = React.useRef("");
+
+  const open = (m: "confirm" | "reject") => {
+    key.current = `admin_so_${m}_${newId()}`;
+    setReason("");
+    setError(null);
+    setMode(m);
+  };
+
+  const submit = async () => {
+    if (!mode) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = reason.trim();
+      if (mode === "confirm") {
+        await adminOrdersService.confirmForSeller(so.subOrderId, { reason: r, contactedSellerVia: via, rowVersion: so.rowVersion, idempotencyKey: key.current });
+        setDone("Accepted for the seller. The seller and buyer are notified and the order moves on as if the seller accepted it.");
+      } else {
+        await adminOrdersService.rejectForSeller(so.subOrderId, { reasonCode: "", reason: r, note: null, rowVersion: so.rowVersion, idempotencyKey: key.current });
+        setDone("Rejected for the seller. The buyer is notified and is not charged for this part.");
+      }
+      setMode(null);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+      await qc.invalidateQueries({ queryKey: adminOrderKeys.all });
+    }
+  };
+
+  if (done) {
+    return (
+      <div className="border-t border-border px-4 py-3">
+        <Notice title="Done">{done}</Notice>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3 border-t border-border px-4 py-3">
       <Notice tone="warning" title="Waiting for the seller to accept">
-        Admins can&apos;t accept or reject for the seller yet. Contact the seller and ask them to accept or reject it in their Orders page
-        {so.confirmationDeadlineUtc ? ` before ${fmtUtc(so.confirmationDeadlineUtc)}` : ""}. If they don&apos;t respond in time, it moves to Escalations, where you can cancel it.
+        {canConfirm || canReject
+          ? "Call the seller. If they agree, accept or reject the order for them here."
+          : "Ask the seller to accept or reject it in their Orders page."}
+        {so.confirmationDeadlineUtc ? ` Deadline: ${fmtUtc(so.confirmationDeadlineUtc)}.` : ""}
+        <SellerContact so={so} />
       </Notice>
+      {(canConfirm || canReject) && !mode && (
+        <div className="flex flex-wrap gap-2">
+          {canConfirm && (
+            <Button variant="action" size="sm" onClick={() => open("confirm")}>
+              Accept for seller
+            </Button>
+          )}
+          {canReject && (
+            <Button variant="danger" size="sm" onClick={() => open("reject")}>
+              Reject for seller
+            </Button>
+          )}
+        </div>
+      )}
+      {mode && (
+        <form
+          className="space-y-3"
+          aria-label={mode === "confirm" ? "Accept for seller" : "Reject for seller"}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (reason.trim()) void submit();
+          }}
+        >
+          {error ? <Notice tone="danger">{adminMessage(error)}</Notice> : null}
+          {mode === "confirm" && (
+            <FormField label="How did you reach the seller?" htmlFor={`via-${so.subOrderId}`} required>
+              <NativeSelect id={`via-${so.subOrderId}`} value={via} onChange={(e) => setVia(e.target.value)}>
+                {VIA.map((v) => (
+                  <option key={v.value} value={v.value}>
+                    {v.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+          )}
+          <FormField
+            label={mode === "confirm" ? "What did the seller say?" : "Why is it rejected?"}
+            htmlFor={`act-reason-${so.subOrderId}`}
+            required
+            hint={mode === "confirm" ? "Recorded in the order history with your name." : "Shown to the buyer and recorded with your name."}
+          >
+            <Textarea id={`act-reason-${so.subOrderId}`} rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </FormField>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="sm" variant={mode === "confirm" ? "action" : "danger"} loading={busy} disabled={!reason.trim()}>
+              {mode === "confirm" ? "Accept for seller" : "Reject for seller"}
+            </Button>
+            <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setMode(null)}>
+              Back
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

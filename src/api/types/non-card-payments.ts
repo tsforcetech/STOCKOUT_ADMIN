@@ -105,6 +105,25 @@ export interface ClearedPaymentReceiptDto {
   valueDateUtc: string;
   reconciliationStatus: string;
   decisionReason: string;
+  /** E4: voided receipts stay in history; canVoid = this receipt may be voided now (not consumed). */
+  isVoided?: boolean;
+  canVoid?: boolean;
+  voidedAtUtc?: string | null;
+  voidReason?: string | null;
+}
+
+/** E4 VoidPaymentReceiptRequestDto / ResponseDto. */
+export interface VoidPaymentReceiptRequest {
+  reason: string;
+  idempotencyKey: string;
+}
+export interface VoidPaymentReceiptResponse {
+  receiptId: string;
+  obligationId: string | null;
+  voided: boolean;
+  isIdempotentReplay: boolean;
+  outcome: string;
+  obligation: AdminPaymentDetailDto | null;
 }
 
 export interface ChequeInstrumentDto {
@@ -165,8 +184,8 @@ export type FinanceOperation =
   | "MARK_CHEQUE_DEPOSITED"
   | "CONFIRM_CHEQUE_CLEARANCE"
   | "MARK_CHEQUE_RETURNED"
-  | "CONFIRM_REFUND"
-  | "RECONCILE_PAYMENT";
+  | "VOID_RECEIPT"
+  | "CONFIRM_REFUND";
 
 export interface OperationCapability {
   isEligible?: boolean;

@@ -1,5 +1,8 @@
 import { http } from "@/lib/api/client";
 import type {
+  AdminConfirmForSellerRequest,
+  AdminRejectForSellerRequest,
+  AdminSubOrderDto,
   AdminOrderDeliveryBookingsResponseDto,
   AdminRetryDeliveryBookingResponseDto,
   AdminShipmentBookingDto,
@@ -43,6 +46,12 @@ export const adminOrdersService = {
   timeline: (id: string, signal?: AbortSignal) => http.get<AdminOrderTimelineDto>(`${orders}/${seg(id)}/timeline`, { signal }),
   cancelOrder: (id: string, body: { reason: string; idempotencyKey: string; expectedRowVersion: string }) =>
     http.post<AdminCancelResponse>(`${orders}/${seg(id)}/cancel`, body),
+  /** E5: confirm a PENDING_CONFIRMATION part for the seller (only when allowedOperations has CONFIRM_FOR_SELLER). */
+  confirmForSeller: (subOrderId: string, body: AdminConfirmForSellerRequest) =>
+    http.post<AdminSubOrderDto>(`${orders}/suborders/${seg(subOrderId)}/confirm`, body, { headers: { "Idempotency-Key": body.idempotencyKey } }),
+  /** E5: reject a PENDING_CONFIRMATION part for the seller (only when allowedOperations has REJECT_FOR_SELLER). */
+  rejectForSeller: (subOrderId: string, body: AdminRejectForSellerRequest) =>
+    http.post<AdminSubOrderDto>(`${orders}/suborders/${seg(subOrderId)}/reject`, body, { headers: { "Idempotency-Key": body.idempotencyKey } }),
   payments: (q: AdminPaymentAuthorizationQuery, signal?: AbortSignal) =>
     http.get<PagedResponse<AdminPaymentAuthorizationDto>>(payments, { signal, query: { page: q.page, pageSize: q.pageSize, status: opt(q.status), recoveryStatus: opt(q.recoveryStatus), q: opt(q.q) } }),
   cancelPayment: (attemptId: string, body: { reason: string; idempotencyKey: string }) =>

@@ -148,9 +148,34 @@ describe("bank transfer and cheque Finance actions", () => {
 
   it("explains a receipt recorded against the wrong account instead of a raw server reason", async () => {
     const wrong = { receiptId: "r1", obligationId: OB, orderId: ORDER, paymentMethod: "BANK_TRANSFER", providerOrBankName: "ADCB", receivingAccountId: "1212", externalTransactionRef: "1213", receivedAmount: 500, allocatedAmount: 0, excessAmount: 0, currency: "AED", valueDateUtc: "2026-12-09T00:00:00+04:00", reconciliationStatus: "INCORRECT_ACCOUNT", decisionReason: "x" };
-    setup([], detail({ obligationStatus: "RECONCILIATION_REQUIRED", reconciliationStatus: "INCORRECT_ACCOUNT" }, { instructionSnapshotJson: JSON.stringify({ receivingAccountId: "ADCB-AED-1820001" }), receipts: [wrong], ...ops("ALLOCATE_UNMATCHED_RECEIPT", "RECONCILE_PAYMENT") }));
+    setup([], detail({ obligationStatus: "RECONCILIATION_REQUIRED", reconciliationStatus: "INCORRECT_ACCOUNT" }, { instructionSnapshotJson: JSON.stringify({ receivingAccountId: "ADCB-AED-1820001" }), receipts: [wrong], ...ops("ALLOCATE_UNMATCHED_RECEIPT") }));
+    expect(await screen.findByText(/this one can.t be voided here/)).toBeInTheDocument();
     expect(await screen.findByText("Receipt recorded against the wrong account")).toBeInTheDocument();
     expect(screen.getByText(/receiving account .1212., but this order's money goes to ADCB-AED-1820001/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Record bank receipt" })).toBeNull();
+  });
+
+  it("E4: voids a voidable receipt with a reason and idempotency key, only when VOID_RECEIPT is allowed", async () => {
+    const wrong = { receiptId: "r1", obligationId: OB, orderId: ORDER, paymentMethod: "BANK_TRANSFER", providerOrBankName: "ADCB", receivingAccountId: "1212", externalTransactionRef: "1213", receivedAmount: 500, allocatedAmount: 0, excessAmount: 0, currency: "AED", valueDateUtc: "2026-12-09T00:00:00+04:00", reconciliationStatus: "INCORRECT_ACCOUNT", decisionReason: "x", canVoid: true, isVoided: false };
+    const bodies: unknown[] = [];
+    setup(
+      [{ method: "POST", path: "/api/v1/admin/payments/non-card/receipts/r1/void", respond: ({ body }) => (bodies.push(body), { body: { receiptId: "r1", obligationId: OB, voided: true, isIdempotentReplay: false, outcome: "VOIDED", obligation: null } }) }],
+      detail({ obligationStatus: "RECONCILIATION_REQUIRED", reconciliationStatus: "INCORRECT_ACCOUNT" }, { receipts: [wrong], ...ops("VOID_RECEIPT") }),
+    );
+    expect(await screen.findByText(/Void the wrong receipt below/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Void" }));
+    const dlg = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Wrong receiving account");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Void receipt" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ reason: "Wrong receiving account" });
+    expect((bodies[0] as { idempotencyKey: string }).idempotencyKey).toBeTruthy();
+  });
+
+  it("E4: no Void button when the receipt can't be voided", async () => {
+    const r = { receiptId: "r1", obligationId: OB, orderId: ORDER, paymentMethod: "BANK_TRANSFER", providerOrBankName: "ADCB", receivingAccountId: "ADCB-AED-1820001", externalTransactionRef: "1213", receivedAmount: 500, allocatedAmount: 500, excessAmount: 0, currency: "AED", valueDateUtc: "2026-12-09T00:00:00+04:00", reconciliationStatus: "MATCHED", decisionReason: "x", canVoid: false };
+    setup([], detail({}, { receipts: [r], ...ops("VOID_RECEIPT", "ACKNOWLEDGE_EVIDENCE") }));
+    expect(await screen.findByText("1213")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Void" })).toBeNull();
   });
 });
