@@ -3,6 +3,7 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, DownloadSimpleIcon, EnvelopeSimpleIcon, EyeIcon, ReceiptIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
+import { Notice } from "@/features/listings/shared";
 import { PageHeader, DetailList } from "@/components/common/page-header";
 import { SectionCard, Toolbar, RefreshButton } from "@/components/common/section-card";
 import { StatCards } from "@/components/common/stat-cards";
@@ -69,8 +70,17 @@ function Summary() {
   const aed = (v: number | undefined) => (v == null ? "—" : formatMoney(v, "AED"));
   const n = (v: number | undefined) => (v == null ? "—" : formatNumber(v));
   const blocked = (s?.blockedMissingIssuerIdentity ?? 0) + (s?.blockedMissingRecipientData ?? 0);
+  const nothingYet =
+    !!s &&
+    [s.materialTaxInvoicesIssued, s.commercialInvoicesIssued, s.serviceChargeInvoicesIssued, s.deliveryInvoicesIssued, s.creditNotesIssued, s.pendingObligations].every((v) => !v);
   return (
     <div className="space-y-3">
+      {nothingYet && (
+        <Notice tone="warning" title="No invoices have been created yet">
+          The server only starts an invoice once an order&apos;s payment is captured (card charged, or bank transfer / cheque cleared). No order has reached
+          that point yet, so there is nothing here. Issuing also needs StockOut&apos;s TRN and the approved tax-point rules in the server settings.
+        </Notice>
+      )}
       <StatCards
         items={[
           { label: "Seller materials (net)", value: aed(s?.sellerMaterialNetTotal), hint: `Seller VAT ${aed(s?.sellerMaterialVatTotal)}`, loading: q.isLoading, icon: <ReceiptIcon /> },
