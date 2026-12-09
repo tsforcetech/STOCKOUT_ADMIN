@@ -9,6 +9,7 @@ import type {
   AdminEditListingResponse,
   AdminListingDetailResponse,
 } from "@/api/types/admin-listing-edit";
+import type { EffectiveCategoryAttributeResponse, EffectiveCategoryBrandResponse } from "@/api/types/catalog-taxonomy";
 
 /** E9: /api/v1/admin/listings (canonical prefix). Detail/PATCH need catalog:listings:view / :edit; the server decides. */
 const seg = encodeURIComponent;
@@ -28,7 +29,17 @@ export const adminListingsService = {
     unwrapData<AdminBulkJobStatusResponse>(await http.get<Envelope<AdminBulkJobStatusResponse>>(`${base}/bulk-update/${seg(jobId)}`, { signal, query: { page, pageSize } })),
 };
 
+/** Effective (inherited + direct) category schema from the public catalog API — the same one sellers fill in. */
+export const catalogSchemaService = {
+  attributes: async (categoryId: string, signal?: AbortSignal) =>
+    unwrapData<EffectiveCategoryAttributeResponse[]>(await http.get<Envelope<EffectiveCategoryAttributeResponse[]>>(`/api/v1/catalog/categories/${seg(categoryId)}/attributes`, { signal })),
+  brands: async (categoryId: string, signal?: AbortSignal) =>
+    unwrapData<EffectiveCategoryBrandResponse[]>(await http.get<Envelope<EffectiveCategoryBrandResponse[]>>(`/api/v1/catalog/categories/${seg(categoryId)}/brands`, { signal })),
+};
+
 export const adminListingKeys = {
+  categoryAttributes: (categoryId: string) => ["admin-listings", "category-attributes", categoryId] as const,
+  categoryBrands: (categoryId: string) => ["admin-listings", "category-brands", categoryId] as const,
   detail: (listingId: string) => ["admin-listings", "detail", listingId] as const,
   job: (jobId: string) => ["admin-listings", "job", jobId] as const,
 };

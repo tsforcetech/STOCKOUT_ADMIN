@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeftIcon, ArrowRightIcon, ImageIcon, StarIcon, TrashIcon, UploadSimpleIcon } from "@phosphor-icons/react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect, Textarea } from "@/components/ui/input";
@@ -8,8 +9,12 @@ import { FormField } from "@/components/forms/form-field";
 import { isApiError } from "@/lib/api/errors";
 import { formatMoney, formatNumber, humanize } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
-import type { AdminEditListingRequest, AdminEditListingResponse, AdminListingDetailResponse, AdminListingTargetStatus } from "@/api/types/admin-listing-edit";
-import { adminListingKeys, adminListingsService } from "@/services/admin-listings.service";
+import type { AdminEditListingRequest, AdminEditListingResponse, AdminListingDetailResponse, AdminListingMediaEdit, AdminListingTargetStatus } from "@/api/types/admin-listing-edit";
+import { adminListingKeys, adminListingsService, catalogSchemaService } from "@/services/admin-listings.service";
+import { moderationService } from "@/services/moderation.service";
+import { filesService } from "@/services/files.service";
+import { useBrandsQuery, useCategoriesQuery, useConditionGradesQuery, useConditionsQuery, useUnitsQuery } from "@/features/catalog/lib/queries";
+import { AttributeInput, attributeError } from "./attribute-input";
 import { Notice, fmtUtc } from "./shared";
 import { listingKeys } from "./queries";
 
@@ -54,21 +59,203 @@ const STATUS_OPTIONS: { value: "" | AdminListingTargetStatus; label: string }[] 
   { value: "ARCHIVED", label: "Archived" },
 ];
 
-function current(d: AdminListingDetailResponse) {
+
+type Img = { fileAssetId: string; url: string | null; isNew: boolean };
+
+interface Form {
+  title: string;
+  description: string;
+  categoryId: string;
+  brandId: string;
+  conditionId: string;
+  gradeId: string;
+  unitId: string;
+  price: string;
+  stock: string;
+  country: string;
+  emirate: string;
+  city: string;
+  expires: string;
+  status: "" | AdminListingTargetStatus;
+  attrs: Record<string, string[]>;
+  images: Img[];
+  primary: string | null;
+  reason: string;
+  publish: boolean;
+}
+
+/** The values the listing has now: the candidate (draft) version when there is one, else the live one. */
+function initial(d: AdminListingDetailResponse): Omit<Form, "reason" | "publish" | "status"> {
   const v = d.currentDraftVersion ?? d.publishedVersion;
+  const media = d.media.filter((m) => m.mediaType.toUpperCase() === "IMAGE").sort((a, b) => a.displayOrder - b.displayOrder);
   return {
     title: v?.title ?? "",
     description: v?.description ?? "",
-    price: v?.basePrice ?? null,
-    currency: v?.currency || "AED",
-    stock: d.inventory?.onHandQuantity ?? null,
+    categoryId: v?.categoryId ?? "",
+    brandId: v?.brandId ?? "",
+    conditionId: v?.conditionId ?? "",
+    gradeId: v?.gradeId ?? "",
+    unitId: v?.quantityUnitId ?? d.inventory?.quantityUnitId ?? "",
+    price: v?.basePrice != null ? String(v.basePrice) : "",
+    stock: d.inventory ? String(d.inventory.onHandQuantity) : "",
+    country: v?.location?.countryCode ?? "",
+    emirate: v?.location?.stateOrEmirate ?? "",
+    city: v?.location?.city ?? "",
+    expires: d.expiresAtUtc ? d.expiresAtUtc.slice(0, 10) : "",
+    attrs: Object.fromEntries(d.attributes.map((a) => [a.attributeDefinitionId, a.values])),
+    images: media.map((m) => ({ fileAssetId: m.fileAssetId, url: null, isNew: false })),
+    primary: media.find((m) => m.isPrimary)?.fileAssetId ?? media[0]?.fileAssetId ?? null,
   };
 }
 
+const same = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((x, i) => x === b[i]);
+const orNull = (v: string) => (v ? v : null);
+
+/** Only what the admin changed (omitted = unchanged). Exported for tests. */
+export function buildChanges(d: AdminListingDetailResponse, f: Form, schemaIds: string[] | null): Omit<AdminEditListingRequest, "reason" | "rowVersion"> {
+  const o = initial(d);
+  const c: Omit<AdminEditListingRequest, "reason" | "rowVersion"> = {};
+  if (f.title.trim() && f.title.trim() !== o.title) c.title = f.title.trim();
+  if (f.description.trim() !== o.description.trim()) c.description = f.description.trim() || null;
+  const categoryChanged = !!f.categoryId && f.categoryId !== o.categoryId;
+  if (categoryChanged) c.categoryId = f.categoryId;
+  if (f.brandId !== o.brandId) c.brandId = orNull(f.brandId);
+  if (f.conditionId !== o.conditionId) c.conditionId = orNull(f.conditionId);
+  if (f.gradeId !== o.gradeId) c.gradeId = orNull(f.gradeId);
+  if (f.unitId !== o.unitId) c.quantityUnitId = orNull(f.unitId);
+  if (f.price !== "" && Number(f.price) !== Number(o.price)) c.price = Number(f.price);
+  if (f.stock !== "" && Number(f.stock) !== Number(o.stock)) c.stockQuantity = Number(f.stock);
+  if (f.country !== o.country || f.emirate !== o.emirate || f.city !== o.city)
+    c.location = f.country || f.emirate || f.city ? { countryCode: f.country.trim(), stateOrEmirate: f.emirate.trim(), city: f.city.trim() } : null;
+  if (f.expires !== o.expires) c.expiresAtUtc = f.expires ? `${f.expires}T23:59:59Z` : null;
+  if (f.status) c.status = f.status;
+
+  // Attributes: the whole set for the (new) category, sent when any value or the category changed.
+  const ids = schemaIds ?? Object.keys(f.attrs);
+  const attrsChanged = categoryChanged || ids.some((id) => !same(f.attrs[id], o.attrs[id]));
+  if (attrsChanged) c.attributes = ids.map((id) => ({ attributeDefinitionId: id, values: (f.attrs[id] ?? []).filter((v) => v.trim()) })).filter((a) => a.values.length > 0);
+
+  // Images.
+  const before = o.images.map((i) => i.fileAssetId);
+  const after = f.images.map((i) => i.fileAssetId);
+  const media: AdminListingMediaEdit = {};
+  const added = f.images.filter((i) => i.isNew);
+  const removed = before.filter((id) => !after.includes(id));
+  if (added.length) media.addImages = added.map((i) => ({ fileAssetId: i.fileAssetId, isPrimary: i.fileAssetId === f.primary }));
+  if (removed.length) media.removeFileAssetIds = removed;
+  const keptBefore = before.filter((id) => after.includes(id));
+  if (added.length || !same(after.filter((id) => keptBefore.includes(id)), keptBefore)) media.reorderFileAssetIds = after;
+  if (f.primary && f.primary !== o.primary) media.primaryFileAssetId = f.primary;
+  if (Object.keys(media).length) c.media = media;
+  return c;
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
+      <h3 className="font-heading text-sm font-bold text-foreground">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+/** Photos: existing (reviewer preview link) and newly uploaded; remove, reorder, choose the main photo. */
+function Images({ d, f, set }: { d: AdminListingDetailResponse; f: Form; set: (p: Partial<Form>) => void }) {
+  const versionId = d.currentDraftVersionId ?? d.publishedVersionId;
+  const previews = useQuery({
+    queryKey: ["admin-listings", "media-preview", d.listingId, versionId],
+    queryFn: ({ signal }) => moderationService.detail(d.listingId, versionId!, signal),
+    enabled: !!versionId,
+    retry: false,
+    staleTime: 10 * 60_000,
+  });
+  const urls = new Map((previews.data?.mediaAssets ?? []).map((m) => [m.fileAssetId, m.downloadUrl ?? null]));
+  const [uploading, setUploading] = React.useState<number | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const input = React.useRef<HTMLInputElement>(null);
+
+  const add = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setError(null);
+    const next = [...f.images];
+    let primary = f.primary;
+    for (const file of Array.from(files)) {
+      try {
+        setUploading(0);
+        const asset = await filesService.upload(file, "LISTING_IMAGE", { onProgress: setUploading });
+        next.push({ fileAssetId: asset.fileId, url: URL.createObjectURL(file), isNew: true });
+        primary ??= asset.fileId;
+      } catch (e) {
+        setError(`${file.name}: ${listingEditMessage(e)}`);
+      }
+    }
+    setUploading(null);
+    set({ images: next, primary });
+    if (input.current) input.current.value = "";
+  };
+  const move = (i: number, by: number) => {
+    const next = [...f.images];
+    const [x] = next.splice(i, 1);
+    next.splice(i + by, 0, x!);
+    set({ images: next });
+  };
+  const remove = (id: string) => {
+    const next = f.images.filter((x) => x.fileAssetId !== id);
+    set({ images: next, primary: f.primary === id ? (next[0]?.fileAssetId ?? null) : f.primary });
+  };
+
+  return (
+    <div className="space-y-2">
+      {error && <Notice tone="danger">{error}</Notice>}
+      <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Listing photos">
+        {f.images.map((img, i) => {
+          const src = img.url ?? urls.get(img.fileAssetId) ?? null;
+          const isPrimary = f.primary === img.fileAssetId;
+          return (
+            <li key={img.fileAssetId} className={`relative overflow-hidden rounded-md border ${isPrimary ? "border-action-border ring-2 ring-action" : "border-border"}`}>
+              <div className="flex aspect-square items-center justify-center bg-surface-muted">
+                {src ? <img src={src} alt="" className="size-full object-cover" /> : <ImageIcon className="size-6 text-muted-foreground" aria-hidden />}
+              </div>
+              {isPrimary && <span className="absolute left-1 top-1 rounded bg-action px-1.5 text-[10px] font-medium text-action-foreground">Main</span>}
+              <div className="flex justify-between gap-0.5 bg-surface p-0.5">
+                <Button type="button" size="sm" variant="ghost" className="h-6 px-1" aria-label={`Move photo ${i + 1} left`} disabled={i === 0} onClick={() => move(i, -1)}>
+                  <ArrowLeftIcon />
+                </Button>
+                <Button type="button" size="sm" variant="ghost" className="h-6 px-1" aria-label={`Make photo ${i + 1} the main photo`} disabled={isPrimary} onClick={() => set({ primary: img.fileAssetId })}>
+                  <StarIcon />
+                </Button>
+                <Button type="button" size="sm" variant="ghost" className="h-6 px-1" aria-label={`Remove photo ${i + 1}`} onClick={() => remove(img.fileAssetId)}>
+                  <TrashIcon />
+                </Button>
+                <Button type="button" size="sm" variant="ghost" className="h-6 px-1" aria-label={`Move photo ${i + 1} right`} disabled={i === f.images.length - 1} onClick={() => move(i, 1)}>
+                  <ArrowRightIcon />
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+        <li>
+          <button
+            type="button"
+            className="flex aspect-square w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-xs text-muted-foreground hover:text-foreground disabled:cursor-wait"
+            disabled={uploading !== null}
+            onClick={() => input.current?.click()}
+          >
+            <UploadSimpleIcon className="size-5" aria-hidden />
+            {uploading !== null ? `Uploading ${Math.round(uploading * 100)}%` : "Add photos"}
+          </button>
+          <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" aria-label="Upload photos" onChange={(e) => void add(e.target.files)} />
+        </li>
+      </ul>
+      <p className="text-xs text-muted-foreground">JPG, PNG or WebP, up to 10 MB each. Removing a photo here doesn&apos;t delete the file.</p>
+    </div>
+  );
+}
+
 /**
- * E9 single listing edit. Only fields the admin actually changed are sent (omitted = unchanged); the listing rowVersion
- * goes with every save and a conflict reloads. Category, attributes and photos aren't edited here: a category change
- * needs every category-dependent attribute revalidated, which this form doesn't cover.
+ * E9 full listing edit for admins: everything the admin PATCH contract supports (title, description, category, brand,
+ * condition, grade, unit, price, stock, location, expiry, category details/attributes, photos, status). Only changed
+ * fields are sent, with the listing rowVersion; a conflict reloads. Field rules are the server's; its errors show here.
  */
 export function EditListingDialog({ listingId, open, onOpenChange }: { listingId: string | null; open: boolean; onOpenChange: (o: boolean) => void }) {
   const qc = useQueryClient();
@@ -79,49 +266,65 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
     retry: false,
   });
   const d = q.data;
-  const [form, setForm] = React.useState({ title: "", description: "", price: "", stock: "", status: "" as "" | AdminListingTargetStatus, reason: "", publish: false });
+  const [f, setF] = React.useState<Form | null>(null);
+  const set = (p: Partial<Form>) => setF((x) => (x ? { ...x, ...p } : x));
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<AdminEditListingResponse | null>(null);
   const key = React.useRef("");
 
-  // Reset the form whenever a (re)loaded listing arrives.
+  const categories = useCategoriesQuery({}, open);
+  const brands = useBrandsQuery(open);
+  const conditions = useConditionsQuery(open);
+  const units = useUnitsQuery(open);
+  const grades = useConditionGradesQuery(f?.conditionId ?? "", open && !!f?.conditionId);
+  const schema = useQuery({
+    queryKey: adminListingKeys.categoryAttributes(f?.categoryId ?? ""),
+    queryFn: ({ signal }) => catalogSchemaService.attributes(f!.categoryId, signal),
+    enabled: open && !!f?.categoryId,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  const catBrands = useQuery({
+    queryKey: adminListingKeys.categoryBrands(f?.categoryId ?? ""),
+    queryFn: ({ signal }) => catalogSchemaService.brands(f!.categoryId, signal),
+    enabled: open && !!f?.categoryId,
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+
   React.useEffect(() => {
-    if (!d) return;
-    const c = current(d);
-    setForm((f) => ({ ...f, title: c.title, description: c.description, price: c.price == null ? "" : String(c.price), stock: c.stock == null ? "" : String(c.stock), status: "" }));
+    if (d) setF({ ...initial(d), status: "", reason: "", publish: false });
   }, [d]);
   React.useEffect(() => {
     if (open) {
       setResult(null);
       setError(null);
-      setForm((f) => ({ ...f, reason: "", publish: false }));
       key.current = `admin_lst_edit_${newId()}`;
     }
   }, [open, listingId]);
 
-  const c = d ? current(d) : null;
-  const changes: Omit<AdminEditListingRequest, "reason" | "rowVersion"> = {};
-  if (c) {
-    if (form.title.trim() && form.title.trim() !== c.title) changes.title = form.title.trim();
-    if (form.description.trim() !== (c.description ?? "").trim()) changes.description = form.description.trim() || null;
-    if (form.price !== "" && Number(form.price) !== c.price) changes.price = Number(form.price);
-    if (form.stock !== "" && Number(form.stock) !== c.stock) changes.stockQuantity = Number(form.stock);
-    if (form.status) changes.status = form.status;
-  }
+  const defs = [...(schema.data ?? [])].sort((a, b) => a.displayOrder - b.displayOrder);
+  const changes = d && f ? buildChanges(d, f, schema.data ? defs.map((x) => x.attributeDefinitionId) : null) : {};
   const changed = Object.keys(changes).length > 0;
-  const priceInvalid = form.price !== "" && !(Number(form.price) > 0);
-  const stockInvalid = form.stock !== "" && !(Number(form.stock) >= 0);
+  const priceInvalid = !!f && f.price !== "" && !(Number(f.price) > 0);
+  const stockInvalid = !!f && f.stock !== "" && !(Number(f.stock) >= 0);
+  const attrErrors = f ? defs.map((x) => [x.attributeDefinitionId, attributeError(x, f.attrs[x.attributeDefinitionId] ?? [])] as const).filter(([, e]) => e) : [];
+  const missingRequired = f ? defs.filter((x) => x.isRequired && !(f.attrs[x.attributeDefinitionId] ?? []).some((v) => v.trim())) : [];
   const archived = d?.status === "ARCHIVED";
   const canEdit = !!d && d.allowedOperations.includes("EDIT") && !archived;
+  const invalid = priceInvalid || stockInvalid || attrErrors.length > 0;
+  const allowedBrandIds = new Set((catBrands.data ?? []).map((b) => b.brandId));
+  const brandOptions = (brands.data ?? []).filter((b) => b.isActive && (allowedBrandIds.size === 0 || allowedBrandIds.has(b.brandId)));
+  const brandNotAllowed = !!f?.brandId && allowedBrandIds.size > 0 && !allowedBrandIds.has(f.brandId);
 
   const save = async () => {
-    if (!d || !changed || !form.reason.trim() || priceInvalid || stockInvalid) return;
+    if (!d || !f || !changed || !f.reason.trim() || invalid) return;
     setBusy(true);
     setError(null);
     try {
-      const body: AdminEditListingRequest = { ...changes, reason: form.reason.trim(), rowVersion: d.rowVersion };
-      if (form.publish) body.publishIfEligible = true;
+      const body: AdminEditListingRequest = { ...changes, reason: f.reason.trim(), rowVersion: d.rowVersion };
+      if (f.publish) body.publishIfEligible = true;
       const res = await adminListingsService.edit(d.listingId, body, key.current);
       setResult(res);
       key.current = `admin_lst_edit_${newId()}`;
@@ -137,12 +340,14 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
     }
   };
 
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const txt = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => set({ [k]: e.target.value } as Partial<Form>);
+  const sorted = <T extends { name: string }>(xs: T[] | undefined) => [...(xs ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const reviewNote = changes.title || changes.description !== undefined || changes.price !== undefined || changes.categoryId || changes.brandId !== undefined || changes.attributes || changes.media || changes.conditionId !== undefined || changes.gradeId !== undefined || changes.quantityUnitId !== undefined || changes.location !== undefined;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent
-        size="lg"
+        size="xl"
         title={d ? `Edit ${d.listingNumber}` : "Edit listing"}
         description="Changes are recorded with your name and reason, and the seller is notified."
         footer={
@@ -153,66 +358,180 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
               <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button variant="action" loading={busy} disabled={!canEdit || !changed || !form.reason.trim() || priceInvalid || stockInvalid} onClick={() => void save()}>
+              <Button variant="action" loading={busy} disabled={!canEdit || !changed || !f?.reason.trim() || invalid} onClick={() => void save()}>
                 Save changes
               </Button>
             </>
           )
         }
       >
-        {q.isLoading ? (
+        {q.isLoading || (d && !f) ? (
           <p className="text-sm text-muted-foreground">Loading…</p>
         ) : q.error ? (
           <Notice tone="danger">{listingEditMessage(q.error)}</Notice>
-        ) : !d || !c ? null : result ? (
+        ) : !d || !f ? null : result ? (
           <Notice title={result.resultingStateMessage || humanize(result.resultingState)}>{RESULT[result.resultingState] ?? "Saved."}</Notice>
         ) : (
-          <div className="space-y-4">
-            {!canEdit && (
-              <Notice tone="warning">{archived ? "Archived listings can't be edited." : "The server doesn't allow editing this listing right now."}</Notice>
-            )}
+          <div className="max-h-[65dvh] space-y-4 overflow-y-auto pr-1">
+            {!canEdit && <Notice tone="warning">{archived ? "Archived listings can't be edited." : "The server doesn't allow editing this listing right now."}</Notice>}
             {error && <Notice tone="danger">{error}</Notice>}
-            <fieldset disabled={!canEdit || busy} className="space-y-3">
-              <FormField label="Title" htmlFor="le-title">
-                <Input id="le-title" value={form.title} maxLength={200} onChange={set("title")} />
-              </FormField>
-              <FormField label="Description" htmlFor="le-desc">
-                <Textarea id="le-desc" rows={3} value={form.description} maxLength={4000} onChange={set("description")} />
-              </FormField>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label={`Price (${c.currency})`} htmlFor="le-price" hint={c.price != null ? `Now ${formatMoney(c.price, c.currency)}` : undefined} error={priceInvalid ? "Enter a price above zero" : undefined}>
-                  <Input id="le-price" type="number" inputMode="decimal" step="0.01" min="0" value={form.price} onChange={set("price")} />
+            <fieldset disabled={!canEdit || busy} className="space-y-4">
+              <Section title="Basics">
+                <FormField label="Title" htmlFor="le-title">
+                  <Input id="le-title" value={f.title} maxLength={200} onChange={txt("title")} />
                 </FormField>
-                <FormField
-                  label="Stock on hand"
-                  htmlFor="le-stock"
-                  hint={d.inventory ? `${formatNumber(d.inventory.reservedQuantity)} reserved for orders; can't go below that.` : undefined}
-                  error={stockInvalid ? "Enter zero or more" : undefined}
-                >
-                  <Input id="le-stock" type="number" inputMode="decimal" step="any" min="0" value={form.stock} onChange={set("stock")} />
+                <FormField label="Description" htmlFor="le-desc">
+                  <Textarea id="le-desc" rows={3} value={f.description} maxLength={4000} onChange={txt("description")} />
                 </FormField>
-              </div>
-              <FormField label="Status" htmlFor="le-status" hint={`Now ${humanize(d.status).toLowerCase()}. Pausing or archiving stops new orders only.`}>
-                <NativeSelect id="le-status" value={form.status} onChange={set("status")}>
-                  {STATUS_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </FormField>
-              {(changes.title || changes.description !== undefined || changes.price !== undefined) && (
-                <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">
-                  Title, description and price changes create a new version that goes through review. The live listing stays as it is until then.
-                </p>
-              )}
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={form.publish} onCheckedChange={(v) => setForm((f) => ({ ...f, publish: v === true }))} aria-label="Publish if eligible" />
-                Publish straight away if the server allows it
-              </label>
-              <FormField label="Reason" htmlFor="le-reason" required hint="Kept in the listing's history.">
-                <Textarea id="le-reason" rows={2} maxLength={1000} value={form.reason} onChange={set("reason")} />
-              </FormField>
+              </Section>
+
+              <Section title="Category, brand and condition">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FormField label="Category" htmlFor="le-category" hint={changes.categoryId ? "Details below now follow the new category. Fill any required ones." : undefined}>
+                    <NativeSelect id="le-category" value={f.categoryId} onChange={txt("categoryId")} searchPlaceholder="Search categories…">
+                      {sorted(categories.data).map((c) => (
+                        <option key={c.categoryId} value={c.categoryId}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </FormField>
+                  <FormField label="Brand" htmlFor="le-brand" error={brandNotAllowed ? "This brand isn't allowed in the chosen category." : undefined}>
+                    <NativeSelect id="le-brand" value={f.brandId} onChange={txt("brandId")} searchPlaceholder="Search brands…">
+                      <option value="">No brand</option>
+                      {sorted(brandOptions).map((b) => (
+                        <option key={b.brandId} value={b.brandId}>
+                          {b.name}
+                        </option>
+                      ))}
+                      {brandNotAllowed && <option value={f.brandId}>{brands.data?.find((b) => b.brandId === f.brandId)?.name ?? "Current brand"}</option>}
+                    </NativeSelect>
+                  </FormField>
+                  <FormField label="Condition" htmlFor="le-condition">
+                    <NativeSelect id="le-condition" value={f.conditionId} onChange={(e) => set({ conditionId: e.target.value, gradeId: "" })}>
+                      <option value="">Not specified</option>
+                      {(conditions.data ?? [])
+                        .filter((c) => c.isActive || c.conditionId === f.conditionId)
+                        .sort((a, b) => a.displayOrder - b.displayOrder)
+                        .map((c) => (
+                          <option key={c.conditionId} value={c.conditionId}>
+                            {c.name}
+                          </option>
+                        ))}
+                    </NativeSelect>
+                  </FormField>
+                  <FormField label="Grade" htmlFor="le-grade">
+                    <NativeSelect id="le-grade" value={f.gradeId} onChange={txt("gradeId")} disabled={!f.conditionId}>
+                      <option value="">Not specified</option>
+                      {(grades.data ?? [])
+                        .filter((g) => g.isActive || g.gradeId === f.gradeId)
+                        .sort((a, b) => a.displayOrder - b.displayOrder)
+                        .map((g) => (
+                          <option key={g.gradeId} value={g.gradeId}>
+                            {g.name}
+                          </option>
+                        ))}
+                    </NativeSelect>
+                  </FormField>
+                </div>
+              </Section>
+
+              <Section title="Price, stock and unit">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FormField label="Price (AED)" htmlFor="le-price" error={priceInvalid ? "Enter a price above zero" : undefined}>
+                    <Input id="le-price" type="number" inputMode="decimal" step="0.01" min="0" value={f.price} onChange={txt("price")} />
+                  </FormField>
+                  <FormField
+                    label="Stock on hand"
+                    htmlFor="le-stock"
+                    hint={d.inventory ? `${formatNumber(d.inventory.reservedQuantity)} reserved for orders; can't go below that.` : undefined}
+                    error={stockInvalid ? "Enter zero or more" : undefined}
+                  >
+                    <Input id="le-stock" type="number" inputMode="decimal" step="any" min="0" value={f.stock} onChange={txt("stock")} />
+                  </FormField>
+                  <FormField label="Unit" htmlFor="le-unit" hint="The price is per this unit.">
+                    <NativeSelect id="le-unit" value={f.unitId} onChange={txt("unitId")} searchPlaceholder="Search units…">
+                      <option value="">Not specified</option>
+                      {sorted((units.data ?? []).filter((u) => u.isActive || u.unitId === f.unitId)).map((u) => (
+                        <option key={u.unitId} value={u.unitId}>
+                          {u.name} ({u.symbol})
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </FormField>
+                </div>
+                {d.publishedVersion && <p className="text-xs text-muted-foreground">Live price now {formatMoney(d.publishedVersion.basePrice, d.publishedVersion.currency || "AED")}.</p>}
+              </Section>
+
+              <Section title="Details for this category">
+                {schema.isLoading ? (
+                  <p className="text-sm text-muted-foreground">Loading the category&apos;s details…</p>
+                ) : schema.error ? (
+                  <Notice tone="warning">The category&apos;s details couldn&apos;t be loaded, so they can&apos;t be edited right now.</Notice>
+                ) : defs.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">This category has no extra details.</p>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {defs.map((def) => (
+                      <AttributeInput
+                        key={def.attributeDefinitionId}
+                        def={def}
+                        values={f.attrs[def.attributeDefinitionId] ?? []}
+                        error={attrErrors.find(([id]) => id === def.attributeDefinitionId)?.[1] ?? undefined}
+                        onChange={(v) => set({ attrs: { ...f.attrs, [def.attributeDefinitionId]: v } })}
+                      />
+                    ))}
+                  </div>
+                )}
+                {missingRequired.length > 0 && (
+                  <p className="text-xs text-warning-soft-foreground">Required for approval: {missingRequired.map((x) => x.name).join(", ")}.</p>
+                )}
+              </Section>
+
+              <Section title="Photos">
+                <Images d={d} f={f} set={set} />
+              </Section>
+
+              <Section title="Location and expiry">
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <FormField label="Country code" htmlFor="le-country" hint="e.g. AE">
+                    <Input id="le-country" value={f.country} maxLength={2} onChange={(e) => set({ country: e.target.value.toUpperCase() })} />
+                  </FormField>
+                  <FormField label="Emirate / state" htmlFor="le-emirate">
+                    <Input id="le-emirate" value={f.emirate} maxLength={100} onChange={txt("emirate")} />
+                  </FormField>
+                  <FormField label="City" htmlFor="le-city">
+                    <Input id="le-city" value={f.city} maxLength={100} onChange={txt("city")} />
+                  </FormField>
+                  <FormField label="Expires on" htmlFor="le-expires">
+                    <Input id="le-expires" type="date" value={f.expires} onChange={txt("expires")} />
+                  </FormField>
+                </div>
+              </Section>
+
+              <Section title="Status and reason">
+                <FormField label="Status" htmlFor="le-status" hint={`Now ${humanize(d.status).toLowerCase()}. Pausing or archiving stops new orders only.`}>
+                  <NativeSelect id="le-status" value={f.status} onChange={txt("status")}>
+                    {STATUS_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </FormField>
+                {reviewNote && (
+                  <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">
+                    These changes create a new version that goes through review. The live listing stays as it is until then.
+                  </p>
+                )}
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={f.publish} onCheckedChange={(v) => set({ publish: v === true })} aria-label="Publish if eligible" />
+                  Publish straight away if the server allows it
+                </label>
+                <FormField label="Reason" htmlFor="le-reason" required hint="Kept in the listing's history.">
+                  <Textarea id="le-reason" rows={2} maxLength={1000} value={f.reason} onChange={txt("reason")} />
+                </FormField>
+              </Section>
             </fieldset>
             {d.auditHistory.length > 0 && (
               <div>

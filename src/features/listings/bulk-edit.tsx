@@ -322,7 +322,7 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-muted-foreground">Price, category and brand changes go through review before buyers see them. Applying uses exactly this preview.</p>
+              <p className="text-xs text-muted-foreground">Price, category and brand changes go through review before buyers see them. Applying uses exactly this preview. Unit, condition, details and photos are changed one listing at a time (pencil icon).</p>
             </>
           )}
         </div>

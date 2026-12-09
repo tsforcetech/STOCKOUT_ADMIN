@@ -68,6 +68,62 @@ describe("E9 admin listing edit", () => {
     expect(patch.headers.get("X-Idempotency-Key")).toBeTruthy();
   });
 
+  it("full edit: category (with its details), brand, unit and photos are sent as one PATCH of only what changed", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const CAT = "77777777-7777-7777-7777-777777777777";
+    const BR = "88888888-8888-8888-8888-888888888888";
+    const KG = "99999999-9999-9999-9999-999999999999";
+    const ATT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const full = {
+      ...detail,
+      publishedVersion: { ...detail.publishedVersion, quantityUnitId: "pc" },
+      media: [
+        { listingVersionMediaId: "m1", fileAssetId: "f1", mediaType: "IMAGE", displayOrder: 0, isPrimary: true, documentType: null },
+        { listingVersionMediaId: "m2", fileAssetId: "f2", mediaType: "IMAGE", displayOrder: 1, isPrimary: false, documentType: null },
+      ],
+    };
+    const { calls } = api([
+      { method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(full) },
+      { method: "GET", path: "/api/v1/admin/catalog/categories", respond: () => ok([{ categoryId: CAT, name: "GI Fittings" }, { categoryId: "c", name: "Pipes" }]) },
+      { method: "GET", path: "/api/v1/admin/catalog/brands", respond: () => ok([{ brandId: BR, code: "AP", name: "Apollo", isActive: true }]) },
+      { method: "GET", path: "/api/v1/admin/catalog/units", respond: () => ok([{ unitId: "pc", name: "Piece", symbol: "pc", isActive: true }, { unitId: KG, name: "Kilogram", symbol: "kg", isActive: true }]) },
+      { method: "GET", path: "/api/v1/admin/catalog/conditions", respond: () => ok([]) },
+      { method: "GET", path: `/api/v1/catalog/categories/${CAT}/attributes`, respond: () => ok([
+        { attributeDefinitionId: ATT, code: "size", name: "Size", description: null, dataType: "TEXT", isRequired: true, displayOrder: 1, minLength: null, maxLength: null, minValue: null, maxValue: null, decimalPrecision: null, regexPattern: null, options: [], isInherited: false, sourceCategoryId: null },
+      ]) },
+      { method: "GET", path: "/api/v1/catalog/categories/c/attributes", respond: () => ok([]) },
+      { method: "GET", path: `/api/v1/catalog/categories/${CAT}/brands`, respond: () => ok([]) },
+      { method: "GET", path: "/api/v1/catalog/categories/c/brands", respond: () => ok([]) },
+      { method: "PATCH", path: `/api/v1/admin/listings/${L1}`, respond: () => ok({ listingId: L1, status: "PUBLISHED", resultingState: "APPROVAL_REQUIRED", resultingStateMessage: "Approval required", draftVersionId: "d", publishedVersionId: "v", rowVersion: "x", auditId: "a", allowedOperations: ["EDIT"] }) },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    await userEvent.click(screen.getByRole("button", { name: "Edit listing" }));
+    const dlg = await screen.findByRole("dialog");
+    await within(dlg).findByLabelText(/Price \(AED\)/);
+    await userEvent.click(within(dlg).getByRole("combobox", { name: "Category" }));
+    await userEvent.click(await screen.findByRole("option", { name: "GI Fittings" }));
+    await userEvent.type(await within(dlg).findByLabelText(/^Size/), "2 inch");
+    await userEvent.click(within(dlg).getByRole("combobox", { name: "Brand" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Apollo" }));
+    await userEvent.click(within(dlg).getByRole("combobox", { name: /^Unit/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "Kilogram (kg)" }));
+    await userEvent.click(within(dlg).getByRole("button", { name: "Make photo 2 the main photo" }));
+    await userEvent.click(within(dlg).getByRole("button", { name: "Remove photo 1" }));
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Recategorised");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
+    expect(await within(dlg).findByText("Approval required")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({
+      categoryId: CAT,
+      brandId: BR,
+      quantityUnitId: KG,
+      attributes: [{ attributeDefinitionId: ATT, values: ["2 inch"] }],
+      media: { removeFileAssetIds: ["f1"], primaryFileAssetId: "f2" },
+      reason: "Recategorised",
+      rowVersion: "AAAAAAAAB9E=",
+    });
+  });
+
   it("bulk edit: previews on the server, applies exactly the preview token with an idempotency key, then follows the job", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     let jobPolls = 0;

@@ -27,6 +27,36 @@ export interface AdminListingInventoryDto {
   rowVersion: string | null;
 }
 
+/** ListingAttributeValueResponse: select values are attribute option ids. */
+export interface AdminListingAttributeValueDto {
+  attributeDefinitionId: string;
+  dataType: string;
+  values: string[];
+}
+
+export interface AdminListingMediaItemDto {
+  listingVersionMediaId: string;
+  fileAssetId: string;
+  mediaType: string;
+  displayOrder: number;
+  isPrimary: boolean;
+  documentType: string | null;
+}
+
+export interface AdminListingLocation {
+  countryCode: string;
+  stateOrEmirate: string;
+  city: string;
+}
+
+/** AdminListingMediaEditDto. New images are LISTING_IMAGE files the admin uploaded. */
+export interface AdminListingMediaEdit {
+  addImages?: { fileAssetId: string; isPrimary: boolean }[];
+  removeFileAssetIds?: string[];
+  reorderFileAssetIds?: string[];
+  primaryFileAssetId?: string;
+}
+
 export interface AdminListingAuditLogDto {
   auditId: string;
   adminUserId: string;
@@ -57,6 +87,8 @@ export interface AdminListingDetailResponse {
   currentDraftVersion: AdminListingVersionDto | null;
   publishedVersion: AdminListingVersionDto | null;
   inventory: AdminListingInventoryDto | null;
+  attributes: AdminListingAttributeValueDto[];
+  media: AdminListingMediaItemDto[];
   auditHistory: AdminListingAuditLogDto[];
   allowedOperations: string[];
 }
@@ -68,8 +100,17 @@ export type AdminListingTargetStatus = "ACTIVE" | "PAUSED" | "ARCHIVED";
 export interface AdminEditListingRequest {
   title?: string;
   description?: string | null;
+  categoryId?: string;
+  brandId?: string | null;
+  conditionId?: string | null;
+  gradeId?: string | null;
+  quantityUnitId?: string | null;
   price?: number;
   stockQuantity?: number;
+  location?: AdminListingLocation | null;
+  expiresAtUtc?: string | null;
+  attributes?: { attributeDefinitionId: string; values: string[] }[];
+  media?: AdminListingMediaEdit;
   status?: AdminListingTargetStatus;
   publishIfEligible?: boolean;
   reason: string;
