@@ -10,7 +10,7 @@ import { DataTable } from "@/components/tables/data-table";
 import { getErrorMessage, isApiError } from "@/lib/api/errors";
 import { formatMoney, humanize } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
-import { fmtUtc } from "@/features/listings/shared";
+import { Notice, fmtUtc } from "@/features/listings/shared";
 import type { AdminPaymentDetailDto, ClearedPaymentReceiptDto, FinanceOperation, PaymentEvidenceDto } from "@/api/types/non-card-payments";
 import { nonCardPaymentKeys, nonCardPaymentsService } from "@/services/non-card-payments.service";
 
@@ -247,11 +247,22 @@ function useReload(obligationId: string) {
   }, [qc, obligationId]);
 }
 
+/** The receiving account and bank the buyer was told to pay into (the order's instruction snapshot). */
+export function snapshotAccount(d: Pick<AdminPaymentDetailDto, "instructionSnapshotJson">): { accountId: string | null; bank: string | null } {
+  try {
+    const j = JSON.parse(d.instructionSnapshotJson || "{}") as { receivingAccountId?: unknown; bankName?: unknown };
+    return { accountId: typeof j.receivingAccountId === "string" && j.receivingAccountId ? j.receivingAccountId : null, bank: typeof j.bankName === "string" && j.bankName ? j.bankName : null };
+  } catch {
+    return { accountId: null, bank: null };
+  }
+}
+
 /** Obligation-level Finance steps for the detail dialog. */
 export function ObligationActions({ d }: { d: AdminPaymentDetailDto }) {
   const s = d.summary;
   const reload = useReload(s.obligationId);
   const steps = availableSteps(d);
+  const acct = snapshotAccount(d);
   const money = (v: string | number) => formatMoney(Number(v) || 0, s.currency);
   const evidenceOptions = [{ value: "", label: "Not linked to buyer evidence" }, ...d.evidence.map((e) => ({ value: e.evidenceId, label: `${humanize(e.evidenceType)} · ${formatMoney(e.claimedAmount, e.currency)} · ${fmtUtc(e.submittedAtUtc)}` }))];
 
@@ -269,8 +280,12 @@ export function ObligationActions({ d }: { d: AdminPaymentDetailDto }) {
           variant="action"
           fields={[
             { name: "ref", label: "Bank transaction reference", kind: "text", required: true },
-            { name: "account", label: "Receiving account ID", kind: "text", required: true, hint: "The StockOut account the money arrived in." },
-            { name: "bank", label: "Bank", kind: "text", required: true },
+            // The receiving account is fixed by the buyer's payment instructions: a typed value that doesn't match makes
+            // the server park the payment as "incorrect account", which can't be undone from here.
+            acct.accountId
+              ? { name: "account", label: "Receiving account ID", kind: "select", required: true, initial: acct.accountId, options: [{ value: acct.accountId, label: acct.accountId }], hint: "The StockOut account the buyer was told to pay into. If the money arrived in a different account, don't record it here: ask Finance and the backend team first." }
+              : { name: "account", label: "Receiving account ID", kind: "text", required: true, hint: "The StockOut account ID exactly as in the buyer's payment instructions (not the bank reference)." },
+            { name: "bank", label: "Bank", kind: "text", required: true, initial: acct.bank ?? "" },
             { name: "amount", label: "Amount received (AED)", kind: "money", required: true, initial: String(s.outstandingAmount || s.expectedAmount) },
             { name: "valueDate", label: "Value date", kind: "date", required: true, initial: today() },
             { name: "evidence", label: "Buyer evidence", kind: "select", options: evidenceOptions },
@@ -590,6 +605,17 @@ function AllocateReceipt({ r, onDone }: { r: ClearedPaymentReceiptDto; onDone: (
 }
 
 export function ExecutionBlocked({ d }: { d: AdminPaymentDetailDto }) {
+  if (d.summary.reconciliationStatus === "INCORRECT_ACCOUNT" || d.receipts?.some((r) => r.reconciliationStatus === "INCORRECT_ACCOUNT")) {
+    const wrong = d.receipts?.find((r) => r.reconciliationStatus === "INCORRECT_ACCOUNT");
+    const expected = snapshotAccount(d).accountId;
+    return (
+      <Notice tone="danger" title="Receipt recorded against the wrong account">
+        A receipt{wrong ? ` (bank ref ${wrong.externalTransactionRef})` : ""} was recorded with receiving account &ldquo;{wrong?.receivingAccountId ?? "?"}&rdquo;
+        {expected ? `, but this order's money goes to ${expected}` : ""}, so the server put the payment in reconciliation. The order won&apos;t go ahead until it&apos;s
+        resolved. There&apos;s no correction step on the server yet: don&apos;t record another receipt; ask the backend team to correct it.
+      </Notice>
+    );
+  }
   if (financeActionsAllowed(d)) return null;
   // The payment-level reason, else the first per-operation reason the server gave.
   const opReason = Object.values(d.operationCapabilities ?? {}).find((c) => c?.blockedReason)?.blockedReason ?? null;

@@ -130,4 +130,27 @@ describe("bank transfer and cheque Finance actions", () => {
     expect(req!.body).toMatchObject({ obligationId: OB, decisionReason: "Buyer used wrong reference" });
     expect((req!.body as { idempotencyKey: string }).idempotencyKey).toBeTruthy();
   });
+
+  it("the receiving account comes from the buyer's instructions, so it can't be mistyped", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const snap = JSON.stringify({ receivingAccountId: "ADCB-AED-1820001", bankName: "ADCB BANK" });
+    setup([{ method: "POST", path: `${P}/${OB}/bank-receipts`, respond: (r) => (bodies.push(r.body as Record<string, unknown>), { body: detail() }) }], detail({}, { instructionSnapshotJson: snap }));
+    await userEvent.click(await screen.findByRole("button", { name: "Record bank receipt" }));
+    const dlg = await dialog();
+    expect(within(dlg).getByLabelText(/Receiving account ID/)).toHaveTextContent("ADCB-AED-1820001");
+    expect(within(dlg).getByLabelText(/^Bank\W*$/)).toHaveValue("ADCB BANK");
+    await userEvent.type(within(dlg).getByLabelText(/Bank transaction reference/), "1213");
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "On statement");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Record receipt" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ receivingAccountId: "ADCB-AED-1820001", providerOrBankName: "ADCB BANK", externalTransactionRef: "1213" });
+  });
+
+  it("explains a receipt recorded against the wrong account instead of a raw server reason", async () => {
+    const wrong = { receiptId: "r1", obligationId: OB, orderId: ORDER, paymentMethod: "BANK_TRANSFER", providerOrBankName: "ADCB", receivingAccountId: "1212", externalTransactionRef: "1213", receivedAmount: 500, allocatedAmount: 0, excessAmount: 0, currency: "AED", valueDateUtc: "2026-12-09T00:00:00+04:00", reconciliationStatus: "INCORRECT_ACCOUNT", decisionReason: "x" };
+    setup([], detail({ obligationStatus: "RECONCILIATION_REQUIRED", reconciliationStatus: "INCORRECT_ACCOUNT" }, { instructionSnapshotJson: JSON.stringify({ receivingAccountId: "ADCB-AED-1820001" }), receipts: [wrong], ...ops("ALLOCATE_UNMATCHED_RECEIPT", "RECONCILE_PAYMENT") }));
+    expect(await screen.findByText("Receipt recorded against the wrong account")).toBeInTheDocument();
+    expect(screen.getByText(/receiving account .1212., but this order's money goes to ADCB-AED-1820001/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record bank receipt" })).toBeNull();
+  });
 });
