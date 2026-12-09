@@ -90,9 +90,8 @@ export function BulkBar({
             {count}
           </span>
           <p className="whitespace-nowrap leading-tight">
-            <span className="font-medium">
-              {count} {noun} selected
-            </span>
+            <span className="sr-only">{count} </span>
+            <span className="font-medium">{noun} selected</span>
             <span className="text-white/55"> of {total}</span>
           </p>
           {onSelectAll && count < total && (
