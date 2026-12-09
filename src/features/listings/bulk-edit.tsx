@@ -14,6 +14,7 @@ import { Notice, fmtUtc } from "./shared";
 import { listingKeys } from "./queries";
 import { listingEditMessage } from "./edit-listing";
 import { useBrandsQuery, useCategoriesQuery } from "@/features/catalog/lib/queries";
+import { Link } from "react-router";
 
 export const MAX_BULK = 1000;
 const JOB_KEY = "stockout.admin.listingBulkJob";
@@ -312,8 +313,7 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                             <Badge tone="success">{i.requiredState ? humanize(i.requiredState) : "Will update"}</Badge>
                           ) : (
                             <span className="text-xs text-danger">
-                              {i.blockedReason || "Can't be changed"}
-                              {i.validationErrors.length ? ` · ${i.validationErrors.map((v) => v.message || v.code).join("; ")}` : ""}
+                              <BlockedReason item={i} categoryId={i.newCategoryId ?? i.oldCategoryId ?? null} />
                             </span>
                           )}
                         </td>
@@ -328,5 +328,34 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Category set-up problems the admin can fix in Catalog: explain them and link to the right tab. */
+const CATEGORY_FIXES: Record<string, { text: string; tab: string }> = {
+  UNIT_NOT_ALLOWED: { text: "The category has no units set up (or not this listing's unit). Add the unit to the category, then preview again.", tab: "units" },
+  UNIT_REQUIRED_FOR_QUANTITY: { text: "The listing has a quantity but no unit. Set its unit with the pencil icon.", tab: "" },
+  BRAND_NOT_ALLOWED: { text: "The brand isn't allowed in this category. Add it to the category's brands, or pick another brand.", tab: "brands" },
+};
+
+export function BlockedReason({ item, categoryId }: { item: AdminBulkUpdateResponse["items"][number]; categoryId: string | null }) {
+  const fixes = item.validationErrors.map((v) => ({ v, fix: v.code ? CATEGORY_FIXES[v.code] : undefined }));
+  return (
+    <>
+      {fixes.length === 0 ? (item.blockedReason || "Can't be changed") : null}
+      {fixes.map(({ v, fix }, n) => (
+        <span key={n} className="block">
+          {fix ? fix.text : v.message || v.code}
+          {fix?.tab && categoryId && (
+            <>
+              {" "}
+              <Link to={`/catalog/categories/${categoryId}?tab=${fix.tab}`} target="_blank" className="underline">
+                Open category {fix.tab}
+              </Link>
+            </>
+          )}
+        </span>
+      ))}
+    </>
   );
 }

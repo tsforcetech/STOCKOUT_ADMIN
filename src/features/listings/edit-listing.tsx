@@ -15,6 +15,7 @@ import { moderationService } from "@/services/moderation.service";
 import { filesService } from "@/services/files.service";
 import { useBrandsQuery, useCategoriesQuery, useConditionGradesQuery, useConditionsQuery, useUnitsQuery } from "@/features/catalog/lib/queries";
 import { AttributeInput, attributeError } from "./attribute-input";
+import { Link } from "react-router";
 import { Notice, fmtUtc } from "./shared";
 import { listingKeys } from "./queries";
 
@@ -150,6 +151,19 @@ export function buildChanges(d: AdminListingDetailResponse, f: Form, schemaIds: 
   return c;
 }
 
+/** Turns the server's per-field errors into one plain sentence naming the fields to fix. */
+function fixHint(fields: Record<string, string>, defs: { attributeDefinitionId: string; name: string }[]) {
+  const parts: string[] = [];
+  if (fields.unitId) parts.push("the category has no units set up for this listing's unit (fix it in Catalog → Categories → Units)");
+  const missing = Object.keys(fields)
+    .filter((k) => k.startsWith("attributes["))
+    .map((k) => defs.find((d) => `attributes[${d.attributeDefinitionId}]` === k)?.name ?? "a category detail");
+  if (missing.length) parts.push(`these details need a value: ${missing.join(", ")}`);
+  const other = Object.entries(fields).filter(([k]) => k !== "unitId" && !k.startsWith("attributes["));
+  for (const [k, v] of other) parts.push(`${humanize(k)}: ${v}`);
+  return `The listing can't be saved until it meets its category's rules: ${parts.join("; ")}. The marked fields below show where.`;
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
@@ -270,6 +284,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   const set = (p: Partial<Form>) => setF((x) => (x ? { ...x, ...p } : x));
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [serverFields, setServerFields] = React.useState<Record<string, string>>({});
   const [result, setResult] = React.useState<AdminEditListingResponse | null>(null);
   const key = React.useRef("");
 
@@ -300,6 +315,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
     if (open) {
       setResult(null);
       setError(null);
+      setServerFields({});
       key.current = `admin_lst_edit_${newId()}`;
     }
   }, [open, listingId]);
@@ -322,6 +338,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
     if (!d || !f || !changed || !f.reason.trim() || invalid) return;
     setBusy(true);
     setError(null);
+    setServerFields({});
     try {
       const body: AdminEditListingRequest = { ...changes, reason: f.reason.trim(), rowVersion: d.rowVersion };
       if (f.publish) body.publishIfEligible = true;
@@ -330,7 +347,10 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
       key.current = `admin_lst_edit_${newId()}`;
       await Promise.all([qc.invalidateQueries({ queryKey: listingKeys.all }), qc.invalidateQueries({ queryKey: adminListingKeys.detail(d.listingId) })]);
     } catch (e) {
-      setError(listingEditMessage(e));
+      const fe = isApiError(e) ? (e.fieldErrors ?? {}) : {};
+      const byField = Object.fromEntries(Object.entries(fe).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v)]));
+      setServerFields(byField);
+      setError(Object.keys(byField).length ? fixHint(byField, defs) : listingEditMessage(e));
       if (isApiError(e) && e.status === 409) {
         key.current = `admin_lst_edit_${newId()}`;
         await q.refetch();
@@ -374,7 +394,19 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
         ) : (
           <div className="max-h-[65dvh] space-y-4 overflow-y-auto pr-1">
             {!canEdit && <Notice tone="warning">{archived ? "Archived listings can't be edited." : "The server doesn't allow editing this listing right now."}</Notice>}
-            {error && <Notice tone="danger">{error}</Notice>}
+            {error && (
+              <Notice tone="danger">
+                {error}
+                {serverFields.unitId && f.categoryId && (
+                  <>
+                    {" "}
+                    <Link to={`/catalog/categories/${f.categoryId}?tab=units`} target="_blank" className="underline">
+                      Open the category&apos;s units
+                    </Link>
+                  </>
+                )}
+              </Notice>
+            )}
             <fieldset disabled={!canEdit || busy} className="space-y-4">
               <Section title="Basics">
                 <FormField label="Title" htmlFor="le-title">
@@ -449,7 +481,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
                   >
                     <Input id="le-stock" type="number" inputMode="decimal" step="any" min="0" value={f.stock} onChange={txt("stock")} />
                   </FormField>
-                  <FormField label="Unit" htmlFor="le-unit" hint="The price is per this unit.">
+                  <FormField label="Unit" htmlFor="le-unit" hint="The price is per this unit." error={serverFields.unitId}>
                     <NativeSelect id="le-unit" value={f.unitId} onChange={txt("unitId")} searchPlaceholder="Search units…">
                       <option value="">Not specified</option>
                       {sorted((units.data ?? []).filter((u) => u.isActive || u.unitId === f.unitId)).map((u) => (
@@ -477,7 +509,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
                         key={def.attributeDefinitionId}
                         def={def}
                         values={f.attrs[def.attributeDefinitionId] ?? []}
-                        error={attrErrors.find(([id]) => id === def.attributeDefinitionId)?.[1] ?? undefined}
+                        error={attrErrors.find(([id]) => id === def.attributeDefinitionId)?.[1] ?? serverFields[`attributes[${def.attributeDefinitionId}]`] ?? undefined}
                         onChange={(v) => set({ attrs: { ...f.attrs, [def.attributeDefinitionId]: v } })}
                       />
                     ))}
