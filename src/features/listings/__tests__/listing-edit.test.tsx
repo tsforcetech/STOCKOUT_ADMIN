@@ -34,10 +34,10 @@ const ok = <T,>(data: T) => ({ body: { success: true, data } });
 
 function api(extra: MockRoute[], listOps: string[] = ["BULK_EDIT"]) {
   return mockFetch([
+    ...extra,
     ...sessionRoutes(["catalog:listings:view"]),
     { method: "GET", path: "/api/v1/admin/catalog/categories", respond: () => ok([]) },
     { method: "GET", path: "/api/v1/admin/catalog/listings", respond: () => ok({ items: [item(L1, "GI Pipe 2in"), item(L2, "GI Elbow", [])], page: 1, pageSize: 20, totalCount: 2, allowedOperations: listOps }) },
-    ...extra,
   ]);
 }
 
@@ -111,6 +111,39 @@ describe("E9 admin listing edit", () => {
     expect(exec.headers.get("X-Idempotency-Key")).toMatch(/^admin_lst_bulk_/);
     expect(localStorage.getItem("stockout.admin.listingBulkJob")).toBe("job-1");
     expect(jobPolls).toBeGreaterThan(0);
+  });
+
+  it("bulk edit: changes category and brand for all selected listings through the server preview", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const CAT = "77777777-7777-7777-7777-777777777777";
+    const BR = "88888888-8888-8888-8888-888888888888";
+    const { calls } = api([
+      { method: "GET", path: "/api/v1/admin/catalog/categories", respond: () => ok([{ categoryId: CAT, name: "GI Fittings" }, { categoryId: "c", name: "Pipes" }]) },
+      { method: "GET", path: "/api/v1/admin/catalog/brands", respond: () => ok([{ brandId: BR, code: "AP", name: "Apollo", isActive: true }, { brandId: "old", code: "X", name: "Retired", isActive: false }]) },
+      {
+        method: "POST",
+        path: "/api/v1/admin/listings/bulk-update",
+        respond: () => ok({ dryRun: true, previewToken: "tok-2", previewExpiresAtUtc: "2999-01-01T00:00:00Z", jobId: null, jobStatus: null, totalSelected: 2, eligibleCount: 2, blockedCount: 0, items: [
+          { listingId: L1, title: "GI Pipe 2in", oldPrice: 100, newPrice: null, oldCategoryId: "c", newCategoryId: CAT, oldBrandId: null, newBrandId: BR, oldStockQuantity: null, newStockQuantity: null, oldStatus: null, newStatus: null, rowVersion: "r", requiredState: "APPROVAL_REQUIRED", canUpdate: true, blockedReason: null, validationErrors: [] },
+        ] }),
+      },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    for (const cb of screen.getAllByRole("checkbox", { name: "Select row" })) await userEvent.click(cb);
+    await userEvent.click(screen.getByRole("button", { name: "Edit Selected" }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.click(within(dlg).getByRole("combobox", { name: "Category" }));
+    await userEvent.click(await screen.findByRole("option", { name: "GI Fittings" }));
+    await userEvent.click(within(dlg).getByRole("combobox", { name: "Brand" }));
+    expect(screen.queryByRole("option", { name: "Retired" })).toBeNull(); // inactive brands aren't offered
+    await userEvent.click(await screen.findByRole("option", { name: "Apollo" }));
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Recategorise GI items");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Preview changes" }));
+    const table = await within(dlg).findByRole("table", { name: "Bulk edit preview" });
+    expect(within(table).getByText("GI Fittings")).toBeInTheDocument();
+    expect(within(table).getByText("Apollo")).toBeInTheDocument();
+    expect(calls.find((c) => c.url.pathname.endsWith("/bulk-update"))!.body).toEqual({ listingIds: [L1, L2], changes: { categoryId: CAT, brandId: BR }, reason: "Recategorise GI items", dryRun: true });
   });
 
   it("no selection or Edit Selected when the server doesn't allow BULK_EDIT", async () => {

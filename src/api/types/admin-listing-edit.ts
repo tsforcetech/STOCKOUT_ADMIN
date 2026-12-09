@@ -102,6 +102,9 @@ export type AdminBulkPriceOp = keyof AdminBulkPriceChange;
 
 export interface AdminBulkChanges {
   price?: AdminBulkPriceChange;
+  /** Present = change it; omitted = keep each listing's own. */
+  categoryId?: string;
+  brandId?: string;
   stockQuantity?: number;
   status?: AdminListingTargetStatus;
 }

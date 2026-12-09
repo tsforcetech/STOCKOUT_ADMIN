@@ -13,6 +13,7 @@ import { adminListingKeys, adminListingsService } from "@/services/admin-listing
 import { Notice, fmtUtc } from "./shared";
 import { listingKeys } from "./queries";
 import { listingEditMessage } from "./edit-listing";
+import { useBrandsQuery, useCategoriesQuery } from "@/features/catalog/lib/queries";
 
 export const MAX_BULK = 1000;
 const JOB_KEY = "stockout.admin.listingBulkJob";
@@ -108,6 +109,12 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
   const [amount, setAmount] = React.useState("");
   const [stock, setStock] = React.useState("");
   const [status, setStatus] = React.useState<"" | AdminListingTargetStatus>("");
+  const [categoryId, setCategoryId] = React.useState("");
+  const [brandId, setBrandId] = React.useState("");
+  const categories = useCategoriesQuery({}, open);
+  const brands = useBrandsQuery(open);
+  const categoryName = (id: string | null | undefined) => (id ? ((categories.data ?? []).find((c) => c.categoryId === id)?.name ?? "Other category") : "—");
+  const brandName = (id: string | null | undefined) => (id ? ((brands.data ?? []).find((b) => b.brandId === id)?.name ?? "Other brand") : "—");
   const [reason, setReason] = React.useState("");
   const [preview, setPreview] = React.useState<AdminBulkUpdateResponse | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -120,6 +127,8 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
       setAmount("");
       setStock("");
       setStatus("");
+      setCategoryId("");
+      setBrandId("");
       setReason("");
       setPreview(null);
       setError(null);
@@ -130,6 +139,8 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
   if (op && amount !== "") changes.price = { [op]: Number(amount) };
   if (stock !== "") changes.stockQuantity = Number(stock);
   if (status) changes.status = status;
+  if (categoryId) changes.categoryId = categoryId;
+  if (brandId) changes.brandId = brandId;
   const amountInvalid = !!op && !(Number(amount) > 0);
   const stockInvalid = stock !== "" && !(Number(stock) >= 0);
   const hasChange = Object.keys(changes).length > 0;
@@ -232,6 +243,35 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                   </NativeSelect>
                 </FormField>
               </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField label="Category" htmlFor="be-category" hint="Each listing is re-checked against the new category's required details.">
+                  <NativeSelect id="be-category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} searchPlaceholder="Search categories…">
+                    <option value="">Keep each listing's category</option>
+                    {(categories.data ?? [])
+                      .slice()
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map((c) => (
+                        <option key={c.categoryId} value={c.categoryId}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+                <FormField label="Brand" htmlFor="be-brand">
+                  <NativeSelect id="be-brand" value={brandId} onChange={(e) => setBrandId(e.target.value)} searchPlaceholder="Search brands…">
+                    <option value="">Keep each listing's brand</option>
+                    {(brands.data ?? [])
+                      .filter((b) => b.isActive)
+                      .slice()
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map((b) => (
+                        <option key={b.brandId} value={b.brandId}>
+                          {b.name}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+              </div>
               <FormField label="Reason" htmlFor="be-reason" required hint="Kept in each listing's history; sellers are notified.">
                 <Textarea id="be-reason" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
               </FormField>
@@ -249,6 +289,8 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                     <tr>
                       <th className="px-3 py-2 font-medium">Listing</th>
                       <th className="px-3 py-2 font-medium">Price</th>
+                      <th className="px-3 py-2 font-medium">Category</th>
+                      <th className="px-3 py-2 font-medium">Brand</th>
                       <th className="px-3 py-2 font-medium">Stock</th>
                       <th className="px-3 py-2 font-medium">Status</th>
                       <th className="px-3 py-2 font-medium">Result</th>
@@ -261,6 +303,8 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                         <td className="whitespace-nowrap px-3 py-2">
                           {arrow(i.oldPrice == null ? "—" : formatMoney(i.oldPrice, "AED"), i.newPrice == null ? "—" : formatMoney(i.newPrice, "AED"), i.newPrice == null || i.newPrice === i.oldPrice)}
                         </td>
+                        <td className="whitespace-nowrap px-3 py-2">{arrow(categoryName(i.oldCategoryId), categoryName(i.newCategoryId), !i.newCategoryId || i.newCategoryId === i.oldCategoryId)}</td>
+                        <td className="whitespace-nowrap px-3 py-2">{arrow(brandName(i.oldBrandId), brandName(i.newBrandId), !i.newBrandId || i.newBrandId === i.oldBrandId)}</td>
                         <td className="whitespace-nowrap px-3 py-2">{arrow(num(i.oldStockQuantity), num(i.newStockQuantity), i.newStockQuantity == null || i.newStockQuantity === i.oldStockQuantity)}</td>
                         <td className="whitespace-nowrap px-3 py-2">{arrow(humanize(i.oldStatus ?? "—"), humanize(i.newStatus ?? "—"), !i.newStatus || i.newStatus === i.oldStatus)}</td>
                         <td className="px-3 py-2">
@@ -278,7 +322,7 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-muted-foreground">Price changes go through review before buyers see them. Applying uses exactly this preview.</p>
+              <p className="text-xs text-muted-foreground">Price, category and brand changes go through review before buyers see them. Applying uses exactly this preview.</p>
             </>
           )}
         </div>
