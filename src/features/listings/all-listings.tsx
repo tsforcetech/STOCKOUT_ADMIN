@@ -2,7 +2,7 @@ import * as React from "react";
 import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ArrowRightIcon, PencilSimpleIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, PencilSimpleIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon, CheckIcon, XCircleIcon } from "@phosphor-icons/react";
 import { BulkBar, BulkButton, SectionCard, Toolbar, RefreshButton, RowAction } from "@/components/common/section-card";
 import { FilterPills } from "@/components/common/filter-pills";
 import { StatCards, type StatItem } from "@/components/common/stat-cards";
@@ -384,13 +384,6 @@ export function AllListings() {
             />
           </div>
         )}
-        {selecting && (
-          <BulkBar count={bulkMode ? selected.length : selectedIds.length} total={items.length} onClear={() => setSelection({})}>
-            {bulkMode && <BulkButton onClick={() => setDialogMode(bulkMode)}>{bulkMode === "approve" ? "Approve Selected" : "Publish Selected"}</BulkButton>}
-            {bulkMode === "approve" && <BulkButton onClick={() => setDialogMode("reject")}>Reject Selected</BulkButton>}
-            {canBulkEdit && <BulkButton onClick={() => setBulkEditOpen(true)}>Edit Selected</BulkButton>}
-          </BulkBar>
-        )}
         {state.layout === "grid" ? (
           <ListingGrid
             selection={selecting ? selection : null}
@@ -415,6 +408,31 @@ export function AllListings() {
             emptyTitle={hasFilters || view.key !== "all" ? "No listings match" : "No listings yet"}
             emptyDescription={hasFilters || view.key !== "all" ? "Try another state or clear the filters." : "Listings appear here as soon as sellers create them."}
           />
+        )}
+        {selecting && (
+          <BulkBar
+            count={bulkMode ? selected.length : selectedIds.length}
+            total={items.length}
+            noun={(bulkMode ? selected.length : selectedIds.length) === 1 ? "listing" : "listings"}
+            onSelectAll={() => setSelection(Object.fromEntries(items.map((i) => [i.listingId, true])))}
+            onClear={() => setSelection({})}
+          >
+            {bulkMode && (
+              <BulkButton tone="primary" icon={bulkMode === "approve" ? <CheckIcon /> : <RocketLaunchIcon />} onClick={() => setDialogMode(bulkMode)}>
+                {bulkMode === "approve" ? "Approve Selected" : "Publish Selected"}
+              </BulkButton>
+            )}
+            {bulkMode === "approve" && (
+              <BulkButton tone="danger" icon={<XCircleIcon />} onClick={() => setDialogMode("reject")}>
+                Reject Selected
+              </BulkButton>
+            )}
+            {canBulkEdit && (
+              <BulkButton tone={bulkMode ? "default" : "primary"} icon={<PencilSimpleIcon />} onClick={() => setBulkEditOpen(true)}>
+                Edit Selected
+              </BulkButton>
+            )}
+          </BulkBar>
         )}
       </SectionCard>
       <EditListingDialog listingId={editing} open={!!editing} onOpenChange={(o) => !o && setEditing(null)} />

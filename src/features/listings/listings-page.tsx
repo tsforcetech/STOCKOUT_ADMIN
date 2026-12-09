@@ -2,7 +2,7 @@ import * as React from "react";
 import { CategoryFilter, SellerFilter } from "@/components/common/entity-pickers";
 import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
 import { useNavigate, useSearchParams } from "react-router";
-import { ArrowRightIcon, PackageIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, CheckIcon, PackageIcon, XCircleIcon, XIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/common/page-header";
 import { BulkBar, BulkButton, SectionCard, Toolbar, RefreshButton, RowAction } from "@/components/common/section-card";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -167,12 +167,6 @@ function ReviewQueue() {
             </>
           }
         />
-        {canApprove && (
-          <BulkBar count={selected.length} total={items.length} onClear={() => setSelection({})}>
-            <BulkButton onClick={() => setBulkMode("approve")}>Approve Selected</BulkButton>
-            <BulkButton onClick={() => setBulkMode("reject")}>Reject Selected</BulkButton>
-          </BulkBar>
-        )}
         <DataTable
           caption="Listing versions awaiting moderation"
           selectable={canApprove}
@@ -200,6 +194,12 @@ function ReviewQueue() {
           This queue holds versions currently <strong>under review</strong>, oldest first, with price and waiting time. Every other listing, including ones
           ready to publish, is under <strong>All listings</strong>, where you can search by title or LST number.
         </Notice>
+        {canApprove && (
+          <BulkBar count={selected.length} total={items.length} onClear={() => setSelection({})}>
+            <BulkButton tone="primary" icon={<CheckIcon />} onClick={() => setBulkMode("approve")}>Approve Selected</BulkButton>
+            <BulkButton tone="danger" icon={<XCircleIcon />} onClick={() => setBulkMode("reject")}>Reject Selected</BulkButton>
+          </BulkBar>
+        )}
       </SectionCard>
       <BulkModerationDialog mode={bulk.mode} targets={selected} open={bulk.open} onOpenChange={(open) => setBulk((b) => ({ ...b, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />
     </>

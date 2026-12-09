@@ -1,7 +1,7 @@
 import * as React from "react";
 import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
-import { CheckIcon, ProhibitIcon, SealCheckIcon, StorefrontIcon, WarningCircleIcon, XIcon, HourglassIcon, ArrowCounterClockwiseIcon } from "@phosphor-icons/react";
+import { CheckIcon, ProhibitIcon, SealCheckIcon, StorefrontIcon, WarningCircleIcon, XIcon, HourglassIcon, ArrowCounterClockwiseIcon, ExportIcon } from "@phosphor-icons/react";
 import { PageHeader } from "@/components/common/page-header";
 import { StatCards } from "@/components/common/stat-cards";
 import { SectionCard, Toolbar, RefreshButton, RowAction, BulkBar, BulkButton } from "@/components/common/section-card";
@@ -182,9 +182,6 @@ function SellersContent() {
               </>
             }
           />
-          <BulkBar count={selectedRows.length} total={filtered.length} onClear={() => setSelection({})}>
-            <BulkButton onClick={() => exportRows(selectedRows)}>Export Selected</BulkButton>
-          </BulkBar>
           <DataTable
             caption="Sellers"
             columns={columns}
@@ -205,6 +202,9 @@ function SellersContent() {
             Click a seller to open their KYC review: business profile, documents with per-document review, approval checks and verification history. GMV isn't exposed by the current API.
           </p>
         </div>
+          <BulkBar count={selectedRows.length} total={filtered.length} onClear={() => setSelection({})}>
+            <BulkButton tone="primary" icon={<ExportIcon />} onClick={() => exportRows(selectedRows)}>Export Selected</BulkButton>
+          </BulkBar>
       </SectionCard>
 
       {review.element}
