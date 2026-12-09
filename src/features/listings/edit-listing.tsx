@@ -281,10 +281,23 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   });
   const d = q.data;
   const [f, setF] = React.useState<Form | null>(null);
-  const set = (p: Partial<Form>) => setF((x) => (x ? { ...x, ...p } : x));
+  const [serverFields, setServerFields] = React.useState<Record<string, string>>({});
+  const set = (p: Partial<Form>) => {
+    setF((x) => (x ? { ...x, ...p } : x));
+    if (p.categoryId !== undefined) setError(null);
+    // A server error is about the values that were sent; once the admin changes that field, it no longer applies.
+    setServerFields((old) => {
+      if (!Object.keys(old).length) return old;
+      if (p.categoryId !== undefined) return {};
+      const next = { ...old };
+      if (p.unitId !== undefined) delete next.unitId;
+      if (p.attrs) for (const id of Object.keys(p.attrs)) if (p.attrs[id] !== f?.attrs[id]) delete next[`attributes[${id}]`];
+      for (const k of Object.keys(p)) delete next[k];
+      return next;
+    });
+  };
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [serverFields, setServerFields] = React.useState<Record<string, string>>({});
   const [result, setResult] = React.useState<AdminEditListingResponse | null>(null);
   const key = React.useRef("");
 
