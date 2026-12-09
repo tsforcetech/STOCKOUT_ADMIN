@@ -89,7 +89,7 @@ describe("Payments & Payouts finance checks", () => {
     ]);
     renderWithApp(routes, "/payments?view=noncard");
     expect(await screen.findByText("Awaiting bank transfer")).toBeInTheDocument();
-    await userEvent.click(await screen.findByText("ORD-3001"));
+    await userEvent.click(within(await screen.findByRole("table")).getByText("ORD-3001"));
     expect(await screen.findByText("slip.pdf")).toBeInTheDocument();
     expect(screen.getByText("Switched off")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /verify|accept|record|clear|refund/i })).toBeNull();

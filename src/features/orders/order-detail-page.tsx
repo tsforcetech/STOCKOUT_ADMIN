@@ -17,6 +17,7 @@ import { newId } from "@/lib/utils/id";
 import { DeliveryBookingsPanel } from "./delivery-bookings-panel";
 import type { AdminDeliveryPricingBreakdownDto, AdminOrderDetailDto, AdminSubOrderDto, AdminTimelineEventDto } from "@/api/types/admin-orders";
 import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
+import { nonCardPaymentKeys, nonCardPaymentsService } from "@/services/non-card-payments.service";
 import { Notice, PanelTitle, fmtUtc } from "@/features/listings/shared";
 import { env } from "@/config/env";
 import { DeliveryProof, DeliveryUpdate } from "./delivery-panel";
@@ -88,6 +89,42 @@ function AwaitingSeller({ so }: { so: AdminSubOrderDto }) {
         {so.confirmationDeadlineUtc ? ` before ${fmtUtc(so.confirmationDeadlineUtc)}` : ""}. If they don&apos;t respond in time, it moves to Escalations, where you can cancel it.
       </Notice>
     </div>
+  );
+}
+
+/**
+ * Bank transfer / cheque orders: the obligation lives in the Payments page (Finance reviews buyer proof and records the
+ * receipt there). Found by the order's payment reference; shown only when one exists.
+ */
+function BankPayment({ reference }: { reference: string }) {
+  const query = { page: 1, pageSize: 1, paymentReference: reference };
+  const q = useQuery({ queryKey: nonCardPaymentKeys.list(query), queryFn: ({ signal }) => nonCardPaymentsService.list(query, signal), retry: false });
+  const ob = q.data?.items?.[0];
+  if (!ob) return null;
+  const proof = ob.obligationStatus === "EVIDENCE_SUBMITTED" || ob.evidenceStatus === "SUBMITTED";
+  const method = ob.paymentMethod === "CHEQUE" ? "Cheque" : "Bank transfer";
+  return (
+    <SectionCard>
+      <PanelTitle title={`${method} payment`} />
+      {proof && (
+        <Notice tone="warning" className="mb-3" title="Buyer sent payment proof">
+          Check the bank statement, then review the proof and record the receipt.
+        </Notice>
+      )}
+      <DetailList
+        columns={1}
+        items={[
+          { label: "Status", value: humanize(ob.obligationStatus) },
+          { label: "Reference", value: <span className="font-mono text-xs">{ob.paymentReference}</span> },
+          { label: "Expected", value: formatMoney(ob.expectedAmount, ob.currency) },
+          { label: "Received (confirmed)", value: formatMoney(ob.confirmedReceivedAmount, ob.currency) },
+          { label: "Pay by", value: fmtUtc(ob.reservationDeadlineUtc) },
+        ]}
+      />
+      <Button asChild variant={proof ? "action" : "secondary"} className="mt-3 w-full">
+        <Link to={`/payments?view=noncard&obligation=${ob.obligationId}`}>{proof ? "Review proof & record payment" : "Open payment"}</Link>
+      </Button>
+    </SectionCard>
   );
 }
 
@@ -209,6 +246,8 @@ export default function OrderDetailPage() {
   const captured = p?.isPaymentCaptured ?? false;
   const stage = effectiveOrderStatus(o);
   const cancellable = canCancelOrder(stage, captured, p?.capturedAmount ?? 0);
+  // Bank transfer / cheque orders carry a StockOut reference (STK-…), card orders a Stripe one (pi_…).
+  const nonCard = !!o.paymentReference && !o.paymentReference.startsWith("pi_");
   const recordsDisagree = !captured && (p?.capturedAmount ?? 0) > 0;
 
   return (
@@ -259,6 +298,8 @@ export default function OrderDetailPage() {
           </SectionCard>
         </div>
         <div className="space-y-4 lg:sticky lg:top-4">
+          {nonCard && <BankPayment reference={o.paymentReference!} />}
+          {(!nonCard || p?.paymentIntentId) && (
           <SectionCard>
             <PanelTitle title="Payment" />
             {p ? (
@@ -298,6 +339,7 @@ export default function OrderDetailPage() {
               <p className="text-sm text-muted-foreground">No payment record.</p>
             )}
           </SectionCard>
+          )}
           <SectionCard>
             <PanelTitle title="Buyer" />
             <DetailList

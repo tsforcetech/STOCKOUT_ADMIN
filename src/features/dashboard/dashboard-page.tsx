@@ -23,11 +23,12 @@ import { EmptyState, ErrorState } from "@/components/feedback/states";
 import { ColumnChart, BarList } from "@/components/charts/bar-charts";
 import { useAuth } from "@/lib/auth/auth-context";
 import { useAccess } from "@/lib/auth/use-access";
-import { formatDateTime, formatNumber, humanize } from "@/lib/utils/format";
+import { formatDateTime, formatMoney, formatNumber, humanize } from "@/lib/utils/format";
 import { moderationService } from "@/services/moderation.service";
 import { inspectionsService } from "@/services/inspections.service";
 import { platformService } from "@/services/platform.service";
 import { authService } from "@/services/auth.service";
+import { nonCardPaymentKeys, nonCardPaymentsService } from "@/services/non-card-payments.service";
 import { useSellersQuery } from "@/features/sellers/sellers-page";
 import { PERMISSIONS as P } from "@/api/types/user-organization";
 import type { InspectionStatus } from "@/api/types/catalog-moderation";
@@ -102,6 +103,15 @@ export default function DashboardPage() {
     staleTime: 60_000,
   });
 
+  // Bank transfer / cheque proof the buyer sent: Finance reviews it and records the receipt on the Payments page.
+  const proofQuery = { page: 1, pageSize: 20, obligationStatus: "EVIDENCE_SUBMITTED" };
+  const proofs = useQuery({
+    queryKey: nonCardPaymentKeys.list(proofQuery),
+    queryFn: ({ signal }) => nonCardPaymentsService.list(proofQuery, signal),
+    retry: false,
+    staleTime: 30_000,
+  });
+
   const sellerList = sellers.data ?? [];
   const pendingKyc = sellerList.filter((s) => s.verificationStatus === "PENDING" && (s.onboardingStatus === "SUBMITTED" || s.onboardingStatus === "UNDER_REVIEW"));
   const inspectionByStatus = Object.fromEntries(INSPECTION_STATUSES.map((s, i) => [s, inspectionCounts[i]?.data?.totalCount])) as Record<InspectionStatus, number | undefined>;
@@ -111,15 +121,25 @@ export default function DashboardPage() {
 
   // Work queue: listings under review + sellers awaiting KYC, oldest first (real records only).
   const workQueue = React.useMemo(() => {
-    const rows: Array<{ id: string; title: string; code: string; type: "LISTING" | "SELLER KYC"; since: string | null; to: string }> = [];
+    const rows: Array<{ id: string; title: string; code: string; type: "LISTING" | "SELLER KYC" | "PAYMENT PROOF"; since: string | null; to: string }> = [];
     for (const item of moderation.data?.items ?? []) {
       rows.push({ id: `l-${item.listingVersionId}`, title: item.title, code: `${item.categoryName} · v${item.versionNumber}`, type: "LISTING", since: item.submittedAtUtc, to: `/listings/${item.listingId}/versions/${item.listingVersionId}` });
     }
     for (const s of pendingKyc) {
       rows.push({ id: `s-${s.sellerId}`, title: s.displayName ?? "Unnamed seller", code: humanize(s.organizationType), type: "SELLER KYC", since: s.submittedAtUtc, to: "/sellers?tab=pending" });
     }
+    for (const o of proofs.data?.items ?? []) {
+      rows.push({
+        id: `p-${o.obligationId}`,
+        title: `${o.orderNumber} · buyer sent ${o.paymentMethod === "CHEQUE" ? "cheque" : "bank transfer"} proof`,
+        code: `${formatMoney(o.expectedAmount, o.currency)} · ${o.paymentReference}`,
+        type: "PAYMENT PROOF",
+        since: o.createdAtUtc,
+        to: `/payments?view=noncard&obligation=${o.obligationId}`,
+      });
+    }
     return rows.sort((a, b) => (parseUtc(a.since) || 0) - (parseUtc(b.since) || 0)).slice(0, 6);
-  }, [moderation.data, pendingKyc]);
+  }, [moderation.data, pendingKyc, proofs.data]);
 
   const now = new Date();
   const eyebrow = `${now.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })} | ${now.toLocaleDateString(undefined, { weekday: "long" })}`;
@@ -232,7 +252,7 @@ export default function DashboardPage() {
             ) : moderation.error && sellers.error ? (
               <ErrorState error={moderation.error} onRetry={() => { moderation.refetch(); sellers.refetch(); }} />
             ) : workQueue.length === 0 ? (
-              <EmptyState icon={<CheckCircleIcon />} title="All caught up" description="No listings or seller verifications are waiting for review." />
+              <EmptyState icon={<CheckCircleIcon />} title="All caught up" description="No listings, seller verifications or payment proofs are waiting for review." />
             ) : (
               <div className="relative overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-sm sm:min-w-[560px]">

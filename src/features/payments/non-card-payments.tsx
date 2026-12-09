@@ -188,6 +188,15 @@ export function NonCardPayments({
           </span>
         ),
       },
+      {
+        header: () => <span className="sr-only">Action</span>,
+        id: "open",
+        cell: ({ row }) => (
+          <span className={row.original.obligationStatus === "EVIDENCE_SUBMITTED" ? "inline-flex rounded-md bg-action px-3 py-1.5 text-xs font-medium text-action-foreground" : "inline-flex rounded-md border border-border px-3 py-1.5 text-xs font-medium"}>
+            {row.original.obligationStatus === "EVIDENCE_SUBMITTED" ? "Review proof" : "Open"}
+          </span>
+        ),
+      },
     ],
     [],
   );
@@ -296,6 +305,20 @@ export function NonCardPayments({
           error={list.error}
           onRetry={() => list.refetch()}
           onRowClick={(o) => set({ obligation: o.obligationId })}
+          mobileCard={(o) => (
+            <div className="space-y-1.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{o.orderNumber}</span>
+                <span className="shrink-0 font-medium tabular-nums">{formatMoney(o.expectedAmount, o.currency)}</span>
+              </div>
+              <p className="truncate font-mono text-[11px] text-muted-foreground">{o.paymentReference}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <StatusBadge v={o.obligationStatus} />
+                <span className="text-xs text-muted-foreground">{o.paymentMethod === "CHEQUE" ? "Cheque" : "Bank transfer"} · pay by {fmtUtc(o.reservationDeadlineUtc)}</span>
+              </div>
+              <p className="text-xs font-medium text-foreground underline underline-offset-4">{o.obligationStatus === "EVIDENCE_SUBMITTED" ? "Review proof & record payment" : "Open"}</p>
+            </div>
+          )}
           pagination={{
             page: state.page,
             pageSize: state.pageSize,

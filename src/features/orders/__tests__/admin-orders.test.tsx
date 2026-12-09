@@ -159,3 +159,20 @@ describe("order labels: payment records that disagree", () => {
     expect(canCancelOrder("CONFIRMED", false, 0)).toBe(true);
   });
 });
+
+describe("bank transfer order: buyer proof is reachable from the order page", () => {
+  it("shows the bank payment with a link to review the proof, and hides the empty Stripe card", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const ob = { obligationId: "ob-1", orderId: ORD, orderNumber: "SO-10000001", buyerOrganizationId: null, paymentMethod: "BANK_TRANSFER", expectedAmount: 41.35, confirmedReceivedAmount: 0, allocatedAmount: 0, outstandingAmount: 41.35, excessAmount: 0, currency: "AED", obligationStatus: "EVIDENCE_SUBMITTED", evidenceStatus: "SUBMITTED", chequeStatus: null, reconciliationStatus: null, paymentReference: "STK-BT-1", reservationDeadlineUtc: "2026-12-14T12:00:00Z", clearedAtUtc: null, createdAtUtc: "2026-12-09T03:06:00Z" };
+    mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: detail({ paymentReference: "STK-BT-1", paymentStatus: "PENDING_AUTHORIZATION" }, { paymentIntentId: null }) }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "GET", path: "/api/v1/admin/payments", respond: () => ({ body: { items: [ob], totalCount: 1, page: 1, pageSize: 1 } }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    expect(await screen.findByText("Buyer sent payment proof")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review proof & record payment" })).toHaveAttribute("href", "/payments?view=noncard&obligation=ob-1");
+    expect(screen.queryByText("Stripe payment")).not.toBeInTheDocument();
+  });
+});
