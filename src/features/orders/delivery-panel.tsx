@@ -66,6 +66,8 @@ export function DeliveryUpdate({ orderId, so }: { orderId: string; so: AdminSubO
       qc.invalidateQueries({ queryKey: adminOrderKeys.detail(orderId) }),
       qc.invalidateQueries({ queryKey: adminOrderKeys.timeline(orderId) }),
       qc.invalidateQueries({ queryKey: adminDeliveryKeys.evidence(so.subOrderId) }),
+      // The delivery dashboard (list, summary, shipment detail) shows the same sub-order.
+      qc.invalidateQueries({ queryKey: adminDeliveryKeys.deliveries }),
     ]);
 
   const submit = async () => {
