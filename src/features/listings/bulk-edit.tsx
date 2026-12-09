@@ -8,12 +8,12 @@ import { FormField } from "@/components/forms/form-field";
 import { isApiError } from "@/lib/api/errors";
 import { formatMoney, formatNumber, humanize } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
-import type { AdminBulkChanges, AdminBulkJobStatusResponse, AdminBulkPriceOp, AdminBulkUpdateResponse, AdminListingTargetStatus } from "@/api/types/admin-listing-edit";
+import type { AdminBulkChanges, AdminBulkJobStatusResponse, AdminBulkPriceOp, AdminBulkUnitAdjustment, AdminBulkUpdateResponse, AdminListingTargetStatus } from "@/api/types/admin-listing-edit";
 import { adminListingKeys, adminListingsService } from "@/services/admin-listings.service";
 import { Notice, fmtUtc } from "./shared";
 import { listingKeys } from "./queries";
-import { listingEditMessage } from "./edit-listing";
-import { useBrandsQuery, useCategoriesQuery } from "@/features/catalog/lib/queries";
+import { LISTING_EDIT_MESSAGES, listingEditMessage } from "./edit-listing";
+import { useBrandsQuery, useCategoriesQuery, useConditionGradesQuery, useConditionsQuery, useUnitsQuery } from "@/features/catalog/lib/queries";
 import { Link } from "react-router";
 
 export const MAX_BULK = 1000;
@@ -104,7 +104,24 @@ const arrow = (a: React.ReactNode, b: React.ReactNode, same: boolean) => (same ?
  * preview with a stable idempotency key → follow the job. Never recalculates prices here and never re-sends a selection
  * on apply; a stale or expired preview means previewing again.
  */
-export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { listingIds: string[]; open: boolean; onOpenChange: (o: boolean) => void; onStarted: (jobId: string) => void }) {
+/** "" keep · "clear" remove · "set" use the value. */
+type NullableMode = "" | "set" | "clear";
+const CLEAR = "__clear__";
+
+export function BulkEditDialog({
+  listingIds,
+  listings = [],
+  open,
+  onOpenChange,
+  onStarted,
+}: {
+  listingIds: string[];
+  /** Titles for the per-listing unit-change values; ids alone still work. */
+  listings?: { listingId: string; title: string; listingNumber?: string }[];
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onStarted: (jobId: string) => void;
+}) {
   const qc = useQueryClient();
   const [op, setOp] = React.useState<"" | AdminBulkPriceOp>("");
   const [amount, setAmount] = React.useState("");
@@ -112,6 +129,19 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
   const [status, setStatus] = React.useState<"" | AdminListingTargetStatus>("");
   const [categoryId, setCategoryId] = React.useState("");
   const [brandId, setBrandId] = React.useState("");
+  const [unitId, setUnitId] = React.useState("");
+  const [adjust, setAdjust] = React.useState<Record<string, { price: string; stock: string; moq: string }>>({});
+  const [conditionId, setConditionId] = React.useState("");
+  const [gradeId, setGradeId] = React.useState("");
+  const [compareMode, setCompareMode] = React.useState<NullableMode>("");
+  const [compareAt, setCompareAt] = React.useState("");
+  const [moqMode, setMoqMode] = React.useState<NullableMode>("");
+  const [moq, setMoq] = React.useState("");
+  const [delivery, setDelivery] = React.useState<"" | "yes" | "no">("");
+  const [collection, setCollection] = React.useState<"" | "yes" | "no">("");
+  const units = useUnitsQuery(open);
+  const conditions = useConditionsQuery(open);
+  const grades = useConditionGradesQuery(conditionId && conditionId !== CLEAR ? conditionId : "", open && !!conditionId && conditionId !== CLEAR);
   const categories = useCategoriesQuery({}, open);
   const brands = useBrandsQuery(open);
   const categoryName = (id: string | null | undefined) => (id ? ((categories.data ?? []).find((c) => c.categoryId === id)?.name ?? "Other category") : "—");
@@ -130,6 +160,16 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
       setStatus("");
       setCategoryId("");
       setBrandId("");
+      setUnitId("");
+      setAdjust({});
+      setConditionId("");
+      setGradeId("");
+      setCompareMode("");
+      setCompareAt("");
+      setMoqMode("");
+      setMoq("");
+      setDelivery("");
+      setCollection("");
       setReason("");
       setPreview(null);
       setError(null);
@@ -142,11 +182,45 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
   if (status) changes.status = status;
   if (categoryId) changes.categoryId = categoryId;
   if (brandId) changes.brandId = brandId;
+  // L2: a unit change carries reviewed values for every listing; nothing is converted.
+  const adjustments: AdminBulkUnitAdjustment[] = listingIds.map((id) => {
+    const a = adjust[id] ?? { price: "", stock: "", moq: "" };
+    const row: AdminBulkUnitAdjustment = { listingId: id };
+    if (a.price !== "") row.basePrice = Number(a.price);
+    if (a.stock !== "") row.stockQuantity = Number(a.stock);
+    if (a.moq !== "") row.minOrderQty = Number(a.moq);
+    return row;
+  });
+  if (unitId) {
+    changes.quantityUnitId = unitId;
+    changes.unitAdjustments = adjustments;
+  }
+  const adjustMissing = !!unitId && adjustments.some((a) => a.basePrice == null || a.stockQuantity == null);
+  const adjustInvalid = !!unitId && adjustments.some((a) => (a.basePrice != null && !(a.basePrice > 0)) || (a.stockQuantity != null && !(a.stockQuantity >= 0)) || (a.minOrderQty != null && !(a.minOrderQty > 0)));
+  // L3: condition and grade go together; clearing the condition clears the grade.
+  if (conditionId) {
+    changes.conditionId = conditionId === CLEAR ? null : conditionId;
+    changes.gradeId = conditionId === CLEAR || !gradeId || gradeId === CLEAR ? null : gradeId;
+  } else if (gradeId) changes.gradeId = gradeId === CLEAR ? null : gradeId;
+  // L4
+  if (compareMode === "clear") changes.compareAtPrice = null;
+  if (compareMode === "set" && compareAt !== "") changes.compareAtPrice = Number(compareAt);
+  if (moqMode === "clear") changes.minOrderQty = null;
+  if (moqMode === "set" && moq !== "") changes.minOrderQty = Number(moq);
+  if (delivery) changes.deliveryEligible = delivery === "yes";
+  if (collection) changes.selfCollectionEligible = collection === "yes";
+  const compareInvalid = compareMode === "set" && !(Number(compareAt) > 0);
+  const moqInvalid = moqMode === "set" && !(Number(moq) > 0);
+  const noMode = delivery === "no" && collection === "no";
   const amountInvalid = !!op && !(Number(amount) > 0);
   const stockInvalid = stock !== "" && !(Number(stock) >= 0);
   const hasChange = Object.keys(changes).length > 0;
   const tooMany = listingIds.length > MAX_BULK;
-  const canPreview = listingIds.length > 0 && !tooMany && hasChange && !amountInvalid && !stockInvalid && !!reason.trim();
+  const canPreview =
+    listingIds.length > 0 && !tooMany && hasChange && !amountInvalid && !stockInvalid && !adjustMissing && !adjustInvalid && !compareInvalid && !moqInvalid && !noMode && !!reason.trim();
+  const titleOf = (id: string) => listings.find((l) => l.listingId === id);
+  const unitName = (id: string) => units.data?.find((u) => u.unitId === id);
+  const setAdj = (id: string, k: "price" | "stock" | "moq", v: string) => setAdjust((m) => ({ ...m, [id]: { ...(m[id] ?? { price: "", stock: "", moq: "" }), [k]: v } }));
   const expired = preview?.previewExpiresAtUtc ? Date.parse(preview.previewExpiresAtUtc) <= Date.now() : false;
 
   const runPreview = async () => {
@@ -186,6 +260,7 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
   };
 
   const unit = PRICE_OPS.find((p) => p.value === op)?.unit;
+  const showOther = !!(unitId || conditionId || gradeId || compareMode || moqMode);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
@@ -273,6 +348,139 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                   </NativeSelect>
                 </FormField>
               </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField label="Condition" htmlFor="be-condition">
+                  <NativeSelect id="be-condition" value={conditionId} onChange={(e) => (setConditionId(e.target.value), setGradeId(""))}>
+                    <option value="">Keep each listing&apos;s condition</option>
+                    <option value={CLEAR}>Remove condition</option>
+                    {(conditions.data ?? [])
+                      .filter((c) => c.isActive)
+                      .sort((a, b) => a.displayOrder - b.displayOrder)
+                      .map((c) => (
+                        <option key={c.conditionId} value={c.conditionId}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+                <FormField label="Grade" htmlFor="be-grade" hint={conditionId && conditionId !== CLEAR ? "Grades of the chosen condition." : "Pick a condition first to choose its grade."}>
+                  <NativeSelect id="be-grade" value={gradeId} onChange={(e) => setGradeId(e.target.value)} disabled={!conditionId || conditionId === CLEAR}>
+                    <option value="">{conditionId && conditionId !== CLEAR ? "No grade" : "Keep each listing's grade"}</option>
+                    {(grades.data ?? [])
+                      .filter((g) => g.isActive)
+                      .sort((a, b) => a.displayOrder - b.displayOrder)
+                      .map((g) => (
+                        <option key={g.gradeId} value={g.gradeId}>
+                          {g.name}
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-[1fr_8rem] items-start gap-2">
+                  <FormField label="Compare-at price" htmlFor="be-compare-mode" hint="Shown crossed out; must be above each listing's price.">
+                    <NativeSelect id="be-compare-mode" value={compareMode} onChange={(e) => setCompareMode(e.target.value as NullableMode)}>
+                      <option value="">Keep as it is</option>
+                      <option value="set">Set to</option>
+                      <option value="clear">Remove</option>
+                    </NativeSelect>
+                  </FormField>
+                  {compareMode === "set" && (
+                    <FormField label="AED" htmlFor="be-compare" error={compareAt !== "" && compareInvalid ? "Above zero" : undefined}>
+                      <Input id="be-compare" type="number" inputMode="decimal" step="0.01" min="0" value={compareAt} onChange={(e) => setCompareAt(e.target.value)} />
+                    </FormField>
+                  )}
+                </div>
+                <div className="grid grid-cols-[1fr_8rem] items-start gap-2">
+                  <FormField label="Minimum order" htmlFor="be-moq-mode" hint="In each listing's own unit.">
+                    <NativeSelect id="be-moq-mode" value={moqMode} onChange={(e) => setMoqMode(e.target.value as NullableMode)}>
+                      <option value="">Keep as it is</option>
+                      <option value="set">Set to</option>
+                      <option value="clear">Remove minimum</option>
+                    </NativeSelect>
+                  </FormField>
+                  {moqMode === "set" && (
+                    <FormField label="Quantity" htmlFor="be-moq" error={moq !== "" && moqInvalid ? "Above zero" : undefined}>
+                      <Input id="be-moq" type="number" inputMode="decimal" step="any" min="0" value={moq} onChange={(e) => setMoq(e.target.value)} />
+                    </FormField>
+                  )}
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField label="Delivery" htmlFor="be-delivery">
+                  <NativeSelect id="be-delivery" value={delivery} onChange={(e) => setDelivery(e.target.value as "" | "yes" | "no")}>
+                    <option value="">Keep as it is</option>
+                    <option value="yes">Delivery available</option>
+                    <option value="no">No delivery</option>
+                  </NativeSelect>
+                </FormField>
+                <FormField label="Self-collection" htmlFor="be-collection" error={noMode ? "Allow delivery or collection" : undefined}>
+                  <NativeSelect id="be-collection" value={collection} onChange={(e) => setCollection(e.target.value as "" | "yes" | "no")}>
+                    <option value="">Keep as it is</option>
+                    <option value="yes">Buyer can collect</option>
+                    <option value="no">No collection</option>
+                  </NativeSelect>
+                </FormField>
+              </div>
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <FormField label="Unit" htmlFor="be-unit" hint="Nothing is converted: enter the new price and stock (and minimum, if any) for each listing in the new unit.">
+                  <NativeSelect id="be-unit" value={unitId} onChange={(e) => setUnitId(e.target.value)} searchPlaceholder="Search units…">
+                    <option value="">Keep each listing&apos;s unit</option>
+                    {(units.data ?? [])
+                      .filter((u) => u.isActive)
+                      .sort((a, b) => a.name.localeCompare(b.name))
+                      .map((u) => (
+                        <option key={u.unitId} value={u.unitId}>
+                          {u.name} ({u.symbol})
+                        </option>
+                      ))}
+                  </NativeSelect>
+                </FormField>
+                {unitId && (
+                  <div className="max-h-64 overflow-auto">
+                    <table className="w-full text-sm" aria-label="Values in the new unit">
+                      <thead className="text-left text-xs text-muted-foreground">
+                        <tr>
+                          <th className="py-1 pr-2 font-medium">Listing</th>
+                          <th className="px-1 py-1 font-medium">Price per {unitName(unitId)?.symbol} (AED)</th>
+                          <th className="px-1 py-1 font-medium">Stock ({unitName(unitId)?.symbol})</th>
+                          <th className="px-1 py-1 font-medium">Minimum (optional)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {listingIds.map((id) => {
+                          const l = titleOf(id);
+                          const a = adjust[id] ?? { price: "", stock: "", moq: "" };
+                          const label = l?.title ?? id;
+                          return (
+                            <tr key={id}>
+                              <td className="max-w-48 truncate py-1 pr-2" title={label}>
+                                {label}
+                                {l?.listingNumber && <span className="block text-xs text-muted-foreground">{l.listingNumber}</span>}
+                              </td>
+                              <td className="px-1 py-1">
+                                <Input aria-label={`New price for ${label}`} type="number" inputMode="decimal" step="0.01" min="0" value={a.price} onChange={(e) => setAdj(id, "price", e.target.value)} className="h-8" />
+                              </td>
+                              <td className="px-1 py-1">
+                                <Input aria-label={`New stock for ${label}`} type="number" inputMode="decimal" step="any" min="0" value={a.stock} onChange={(e) => setAdj(id, "stock", e.target.value)} className="h-8" />
+                              </td>
+                              <td className="px-1 py-1">
+                                <Input aria-label={`New minimum for ${label}`} type="number" inputMode="decimal" step="any" min="0" value={a.moq} onChange={(e) => setAdj(id, "moq", e.target.value)} className="h-8" />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    {(adjustMissing || adjustInvalid) && (
+                      <p className="mt-1 text-xs text-danger-soft-foreground">
+                        {adjustInvalid ? "Prices and minimums must be above zero, stock zero or more." : "Enter the new price and stock for every listing."}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
               <FormField label="Reason" htmlFor="be-reason" required hint="Kept in each listing's history; sellers are notified.">
                 <Textarea id="be-reason" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
               </FormField>
@@ -294,6 +502,7 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                       <th className="px-3 py-2 font-medium">Brand</th>
                       <th className="px-3 py-2 font-medium">Stock</th>
                       <th className="px-3 py-2 font-medium">Status</th>
+                      {showOther && <th className="px-3 py-2 font-medium">Other changes</th>}
                       <th className="px-3 py-2 font-medium">Result</th>
                     </tr>
                   </thead>
@@ -308,6 +517,7 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                         <td className="whitespace-nowrap px-3 py-2">{arrow(brandName(i.oldBrandId), brandName(i.newBrandId), !i.newBrandId || i.newBrandId === i.oldBrandId)}</td>
                         <td className="whitespace-nowrap px-3 py-2">{arrow(num(i.oldStockQuantity), num(i.newStockQuantity), i.newStockQuantity == null || i.newStockQuantity === i.oldStockQuantity)}</td>
                         <td className="whitespace-nowrap px-3 py-2">{arrow(humanize(i.oldStatus ?? "—"), humanize(i.newStatus ?? "—"), !i.newStatus || i.newStatus === i.oldStatus)}</td>
+                        {showOther && <td className="px-3 py-2 text-xs"><OtherChanges item={i} /></td>}
                         <td className="px-3 py-2">
                           {i.canUpdate ? (
                             <Badge tone="success">{i.requiredState ? humanize(i.requiredState) : "Will update"}</Badge>
@@ -322,7 +532,7 @@ export function BulkEditDialog({ listingIds, open, onOpenChange, onStarted }: { 
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-muted-foreground">Price, category and brand changes go through review before buyers see them. Applying uses exactly this preview. Unit, condition, details and photos are changed one listing at a time (pencil icon).</p>
+              <p className="text-xs text-muted-foreground">Price, category, brand, unit and condition changes go through review before buyers see them. Applying uses exactly this preview. Title, description, details, dimensions and photos are changed one listing at a time (pencil icon).</p>
             </>
           )}
         </div>
@@ -342,7 +552,7 @@ export function BlockedReason({ item, categoryId }: { item: AdminBulkUpdateRespo
   const fixes = item.validationErrors.map((v) => ({ v, fix: v.code ? CATEGORY_FIXES[v.code] : undefined }));
   return (
     <>
-      {fixes.length === 0 ? (item.blockedReason || "Can't be changed") : null}
+      {fixes.length === 0 ? ((item.blockedReason && LISTING_EDIT_MESSAGES[item.blockedReason]) || item.blockedReason || "Can't be changed") : null}
       {fixes.map(({ v, fix }, n) => (
         <span key={n} className="block">
           {fix ? fix.text : v.message || v.code}
@@ -357,5 +567,27 @@ export function BlockedReason({ item, categoryId }: { item: AdminBulkUpdateRespo
         </span>
       ))}
     </>
+  );
+}
+
+/** Unit, condition/grade, compare-at price and minimum order from the server's preview row. */
+function OtherChanges({ item: i }: { item: AdminBulkUpdateResponse["items"][number] }) {
+  const parts: React.ReactNode[] = [];
+  const money = (v: number | null | undefined) => (v == null ? "none" : formatMoney(v, "AED"));
+  const qty = (v: number | null | undefined) => (v == null ? "none" : formatNumber(v));
+  if (i.newQuantityUnitId && i.newQuantityUnitId !== i.oldQuantityUnitId) parts.push(<>Unit: {arrow(i.oldQuantityUnitName ?? "—", i.newQuantityUnitName ?? "—", false)}</>);
+  if (i.newConditionId !== undefined && i.newConditionId !== i.oldConditionId) parts.push(<>Condition: {arrow(i.oldConditionName ?? "—", i.newConditionName ?? "—", false)}</>);
+  if (i.newGradeId !== undefined && i.newGradeId !== i.oldGradeId) parts.push(<>Grade: {arrow(i.oldGradeName ?? "—", i.newGradeName ?? "—", false)}</>);
+  if (i.newCompareAtPrice !== undefined && i.newCompareAtPrice !== i.oldCompareAtPrice) parts.push(<>Compare-at: {arrow(money(i.oldCompareAtPrice), money(i.newCompareAtPrice), false)}</>);
+  if (i.newMinOrderQty !== undefined && i.newMinOrderQty !== i.oldMinOrderQty) parts.push(<>Minimum: {arrow(qty(i.oldMinOrderQty), qty(i.newMinOrderQty), false)}</>);
+  if (!parts.length) return <span className="text-muted-foreground">—</span>;
+  return (
+    <ul className="space-y-0.5">
+      {parts.map((p, n) => (
+        <li key={n} className="whitespace-nowrap">
+          {p}
+        </li>
+      ))}
+    </ul>
   );
 }

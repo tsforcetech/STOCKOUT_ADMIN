@@ -439,6 +439,7 @@ export function AllListings() {
       {canBulkEdit && (
         <BulkEditDialog
           listingIds={selectedIds}
+          listings={items.filter((i) => selection[i.listingId]).map((i) => ({ listingId: i.listingId, title: i.title, listingNumber: i.listingNumber }))}
           open={bulkEditOpen}
           onOpenChange={setBulkEditOpen}
           onStarted={(id) => {

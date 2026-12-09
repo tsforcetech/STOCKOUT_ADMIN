@@ -107,6 +107,32 @@ describe("BE-25 admin order monitoring", () => {
     expect(screen.queryByRole("button", { name: "Cancel order" })).not.toBeInTheDocument();
   });
 
+  it("R34: recovers invoices only after confirmation, and shows issued, waiting and blocked separately", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: detail({ status: "CONFIRMED", paymentStatus: "CAPTURED" }, { isPaymentCaptured: true, capturedAmount: 41.35 }) }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      {
+        method: "POST",
+        path: `/api/v1/admin/invoices/orders/${ORD}/recover`,
+        respond: () => ({ body: [
+          { obligationId: "o1", orderId: ORD, subOrderId: "s-1", documentType: "SELLER_MATERIALS_TAX_INVOICE", eligibilityStatus: "ISSUED", blockerCode: null, blockerReason: null, issuedDocumentId: "inv-1", updatedAtUtc: "2026-12-09T10:00:00Z" },
+          { obligationId: "o2", orderId: ORD, subOrderId: "s-1", documentType: "STOCKOUT_SERVICE_CHARGE_INVOICE", eligibilityStatus: "ELIGIBLE", blockerCode: null, blockerReason: null, issuedDocumentId: null, updatedAtUtc: "2026-12-09T10:00:00Z" },
+          { obligationId: "o3", orderId: ORD, subOrderId: null, documentType: "STOCKOUT_DELIVERY_TAX_INVOICE", eligibilityStatus: "BLOCKED", blockerCode: "ISSUER_TRN_MISSING", blockerReason: "Stockout TRN is not configured.", issuedDocumentId: null, updatedAtUtc: "2026-12-09T10:00:00Z" },
+        ] }),
+      },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Recover invoices" }));
+    expect(calls.some((c) => c.url.pathname.endsWith("/recover"))).toBe(false); // not before confirming
+    const dlg = await screen.findByRole("alertdialog");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Recover invoices" }));
+    expect(await screen.findByText("1 issued · 1 waiting to be issued · 1 blocked")).toBeInTheDocument();
+    expect(screen.getByText("Stockout TRN is not configured.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.url.pathname.endsWith("/recover"))).toHaveLength(1);
+  });
+
   it("cancels a stuck hold with a reason; holds tied to an order link to the order instead", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     const stuck = { attemptId: "30d0148e-863a-4ae6-b687-cde8d3045e3f", checkoutCorrelationId: null, cartId: null, orderId: null, orderNumber: null, buyerUserId: "u", buyerOrganizationId: null, buyerAccountType: "INDIVIDUAL", paymentProvider: "STRIPE", paymentIntentId: "pi_stuck", authorizedAmount: 8349.09, capturableAmount: 8349.09, currency: "AED", providerStatus: "requires_capture", internalStatus: "RECONCILIATION_REQUIRED", recoveryStatus: "POST_AUTH_HOLD_FAILED", reservationStatus: "CONFLICT_OR_FAILED", isProviderVerified: true, failureCode: "POST_AUTH_HOLD_TRANSITION_FAILED", failureMessage: null, paymentAuthorizedAtUtc: null, authorizationExpiresAtUtc: null, cancelledAtUtc: null, createdAtUtc: "2026-11-21T11:24:42Z", updatedAtUtc: null };

@@ -1,4 +1,4 @@
-/** E9 admin listing management (catalog-listing AdminListingDtos.cs @157cd20). Envelope-wrapped responses. */
+/** E9 admin listing management (catalog-listing AdminListingDtos.cs @404ebbe, v1.4). Envelope-wrapped responses. */
 
 export interface AdminListingVersionDto {
   listingVersionId: string;
@@ -11,6 +11,18 @@ export interface AdminListingVersionDto {
   pricingMode: string;
   currency: string;
   basePrice: number;
+  /** v1.4 L4: display-only "was" price; must be above basePrice. */
+  compareAtPrice?: number | null;
+  minOrderQty?: number | null;
+  weightPerUnitKg?: number | null;
+  lengthCm?: number | null;
+  widthCm?: number | null;
+  heightCm?: number | null;
+  /** null = legacy record; the server treats it as true. */
+  selfCollectionEligible?: boolean | null;
+  deliveryEligible?: boolean | null;
+  /** Private: shown to admins only, max 500. */
+  collectionInstructions?: string | null;
   brandId: string | null;
   conditionId: string | null;
   gradeId: string | null;
@@ -106,6 +118,15 @@ export interface AdminEditListingRequest {
   gradeId?: string | null;
   quantityUnitId?: string | null;
   price?: number;
+  compareAtPrice?: number | null;
+  minOrderQty?: number | null;
+  weightPerUnitKg?: number | null;
+  lengthCm?: number | null;
+  widthCm?: number | null;
+  heightCm?: number | null;
+  selfCollectionEligible?: boolean | null;
+  deliveryEligible?: boolean | null;
+  collectionInstructions?: string | null;
   stockQuantity?: number;
   location?: AdminListingLocation | null;
   expiresAtUtc?: string | null;
@@ -146,8 +167,26 @@ export interface AdminBulkChanges {
   /** Present = change it; omitted = keep each listing's own. */
   categoryId?: string;
   brandId?: string;
+  /** v1.4 L2: no automatic conversion — every listing needs reviewed values in unitAdjustments. */
+  quantityUnitId?: string;
+  unitAdjustments?: AdminBulkUnitAdjustment[];
+  /** v1.4 L3: sent together where both change; null clears (subject to category rules). */
+  conditionId?: string | null;
+  gradeId?: string | null;
+  /** v1.4 L4: null removes. */
+  compareAtPrice?: number | null;
+  minOrderQty?: number | null;
+  selfCollectionEligible?: boolean;
+  deliveryEligible?: boolean;
   stockQuantity?: number;
   status?: AdminListingTargetStatus;
+}
+
+export interface AdminBulkUnitAdjustment {
+  listingId: string;
+  basePrice?: number;
+  stockQuantity?: number;
+  minOrderQty?: number;
 }
 
 export interface AdminBulkPreviewRequest {
@@ -168,6 +207,22 @@ export interface AdminBulkPreviewItemDto {
   title: string;
   oldPrice: number | null;
   newPrice: number | null;
+  oldCompareAtPrice?: number | null;
+  newCompareAtPrice?: number | null;
+  oldMinOrderQty?: number | null;
+  newMinOrderQty?: number | null;
+  oldQuantityUnitId?: string | null;
+  oldQuantityUnitName?: string | null;
+  newQuantityUnitId?: string | null;
+  newQuantityUnitName?: string | null;
+  oldConditionId?: string | null;
+  oldConditionName?: string | null;
+  newConditionId?: string | null;
+  newConditionName?: string | null;
+  oldGradeId?: string | null;
+  oldGradeName?: string | null;
+  newGradeId?: string | null;
+  newGradeName?: string | null;
   oldCategoryId: string | null;
   newCategoryId: string | null;
   oldBrandId: string | null;

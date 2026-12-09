@@ -35,6 +35,19 @@ export const LISTING_EDIT_MESSAGES: Record<string, string> = {
   ADMIN_BULK_PREVIEW_NOT_FOUND: "That preview no longer exists. Preview again.",
   ADMIN_BULK_PREVIEW_EXPIRED: "The preview expired (30 minutes). Preview again before applying.",
   ADMIN_BULK_IDEMPOTENCY_CONFLICT: "This bulk edit was already submitted with different details. Preview again.",
+  ADMIN_BULK_PREVIEW_REQUIRED: "Preview the changes first, then apply that preview.",
+  UNIT_CHANGE_REQUIRES_EXPLICIT_VALUES: "Changing the unit needs the new price, stock and minimum for each listing. Nothing is converted automatically.",
+  UNIT_CHANGE_BLOCKED_ACTIVE_RESERVATIONS: "The unit can't change while stock is reserved for open orders. Stock has been reloaded.",
+  CONDITION_REQUIRED: "This category needs a condition.",
+  CONDITION_NOT_ALLOWED: "That condition isn't allowed in this category.",
+  GRADE_REQUIRED: "This condition needs a grade.",
+  GRADE_NOT_ALLOWED: "That grade doesn't belong to the chosen condition.",
+  MARKETPLACE_LISTING_COMPARE_AT_PRICE_INVALID: "The compare-at price must be above the selling price. Clear it to remove it.",
+  MARKETPLACE_LISTING_MIN_ORDER_QTY_INVALID: "The minimum order must be above zero.",
+  MARKETPLACE_LISTING_MIN_ORDER_QTY_PRECISION_EXCEEDED: "The minimum order has more decimals than the unit allows.",
+  MARKETPLACE_LISTING_DIMENSIONS_INVALID: "Weight and dimensions must be above zero.",
+  MARKETPLACE_LISTING_COLLECTION_INSTRUCTIONS_TOO_LONG: "Collection instructions can be up to 500 characters.",
+  MARKETPLACE_INVENTORY_QUANTITY_BELOW_RESERVED: "Stock can't go below what's already reserved for orders.",
 };
 
 export function listingEditMessage(e: unknown): string {
@@ -72,7 +85,16 @@ interface Form {
   gradeId: string;
   unitId: string;
   price: string;
+  compareAt: string;
+  moq: string;
   stock: string;
+  weight: string;
+  length: string;
+  width: string;
+  height: string;
+  selfCollection: boolean;
+  delivery: boolean;
+  collectionNotes: string;
   country: string;
   emirate: string;
   city: string;
@@ -84,6 +106,10 @@ interface Form {
   reason: string;
   publish: boolean;
 }
+
+const num = (n: number | null | undefined) => (n == null ? "" : String(n));
+/** A nullable decimal field: "" clears it. */
+const decOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /** The values the listing has now: the candidate (draft) version when there is one, else the live one. */
 function initial(d: AdminListingDetailResponse): Omit<Form, "reason" | "publish" | "status"> {
@@ -98,6 +124,16 @@ function initial(d: AdminListingDetailResponse): Omit<Form, "reason" | "publish"
     gradeId: v?.gradeId ?? "",
     unitId: v?.quantityUnitId ?? d.inventory?.quantityUnitId ?? "",
     price: v?.basePrice != null ? String(v.basePrice) : "",
+    compareAt: num(v?.compareAtPrice),
+    moq: num(v?.minOrderQty),
+    weight: num(v?.weightPerUnitKg),
+    length: num(v?.lengthCm),
+    width: num(v?.widthCm),
+    height: num(v?.heightCm),
+    // Legacy null = allowed (the server's effective default).
+    selfCollection: v?.selfCollectionEligible ?? true,
+    delivery: v?.deliveryEligible ?? true,
+    collectionNotes: v?.collectionInstructions ?? "",
     stock: d.inventory ? String(d.inventory.onHandQuantity) : "",
     country: v?.location?.countryCode ?? "",
     emirate: v?.location?.stateOrEmirate ?? "",
@@ -126,6 +162,18 @@ export function buildChanges(d: AdminListingDetailResponse, f: Form, schemaIds: 
   if (f.unitId !== o.unitId) c.quantityUnitId = orNull(f.unitId);
   if (f.price !== "" && Number(f.price) !== Number(o.price)) c.price = Number(f.price);
   if (f.stock !== "" && Number(f.stock) !== Number(o.stock)) c.stockQuantity = Number(f.stock);
+  const decimals = [
+    ["compareAt", "compareAtPrice"],
+    ["moq", "minOrderQty"],
+    ["weight", "weightPerUnitKg"],
+    ["length", "lengthCm"],
+    ["width", "widthCm"],
+    ["height", "heightCm"],
+  ] as const;
+  for (const [k, field] of decimals) if (f[k].trim() !== o[k].trim()) c[field] = decOrNull(f[k]);
+  if (f.selfCollection !== o.selfCollection) c.selfCollectionEligible = f.selfCollection;
+  if (f.delivery !== o.delivery) c.deliveryEligible = f.delivery;
+  if (f.collectionNotes.trim() !== o.collectionNotes.trim()) c.collectionInstructions = f.collectionNotes.trim() || null;
   if (f.country !== o.country || f.emirate !== o.emirate || f.city !== o.city)
     c.location = f.country || f.emirate || f.city ? { countryCode: f.country.trim(), stateOrEmirate: f.emirate.trim(), city: f.city.trim() } : null;
   if (f.expires !== o.expires) c.expiresAtUtc = f.expires ? `${f.expires}T23:59:59Z` : null;
@@ -342,7 +390,14 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   const missingRequired = f ? defs.filter((x) => x.isRequired && !(f.attrs[x.attributeDefinitionId] ?? []).some((v) => v.trim())) : [];
   const archived = d?.status === "ARCHIVED";
   const canEdit = !!d && d.allowedOperations.includes("EDIT") && !archived;
-  const invalid = priceInvalid || stockInvalid || attrErrors.length > 0;
+  const pos = (v: string) => v.trim() === "" || Number(v) > 0;
+  const effectivePrice = f ? Number(f.price || 0) : 0;
+  const compareInvalid = !!f && f.compareAt.trim() !== "" && !(Number(f.compareAt) > effectivePrice);
+  const moqInvalid = !!f && !pos(f.moq);
+  const dimsInvalid = !!f && ![f.weight, f.length, f.width, f.height].every(pos);
+  const notesInvalid = !!f && f.collectionNotes.length > 500;
+  const noMode = !!f && !f.selfCollection && !f.delivery;
+  const invalid = priceInvalid || stockInvalid || compareInvalid || moqInvalid || dimsInvalid || notesInvalid || noMode || attrErrors.length > 0;
   const allowedBrandIds = new Set((catBrands.data ?? []).map((b) => b.brandId));
   const brandOptions = (brands.data ?? []).filter((b) => b.isActive && (allowedBrandIds.size === 0 || allowedBrandIds.has(b.brandId)));
   const brandNotAllowed = !!f?.brandId && allowedBrandIds.size > 0 && !allowedBrandIds.has(f.brandId);
@@ -375,6 +430,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
 
   const txt = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => set({ [k]: e.target.value } as Partial<Form>);
   const sorted = <T extends { name: string }>(xs: T[] | undefined) => [...(xs ?? [])].sort((a, b) => a.name.localeCompare(b.name));
+  const unitSymbol = units.data?.find((u) => u.unitId === f?.unitId)?.symbol ?? "";
   const reviewNote = changes.title || changes.description !== undefined || changes.price !== undefined || changes.categoryId || changes.brandId !== undefined || changes.attributes || changes.media || changes.conditionId !== undefined || changes.gradeId !== undefined || changes.quantityUnitId !== undefined || changes.location !== undefined;
 
   return (
@@ -505,7 +561,61 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
                     </NativeSelect>
                   </FormField>
                 </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FormField
+                    label="Compare-at price (AED)"
+                    htmlFor="le-compare"
+                    hint="Shown crossed out next to the price. Buyers still pay the price. Leave empty for none."
+                    error={compareInvalid ? "Must be above the price" : serverFields.compareAtPrice}
+                  >
+                    <Input id="le-compare" type="number" inputMode="decimal" step="0.01" min="0" value={f.compareAt} onChange={txt("compareAt")} />
+                  </FormField>
+                  <FormField
+                    label={`Minimum order${unitSymbol ? ` (${unitSymbol})` : ""}`}
+                    htmlFor="le-moq"
+                    hint="Buyers can't order less. Leave empty for no minimum."
+                    error={moqInvalid ? "Must be above zero" : serverFields.minOrderQty}
+                  >
+                    <Input id="le-moq" type="number" inputMode="decimal" step="any" min="0" value={f.moq} onChange={txt("moq")} />
+                  </FormField>
+                </div>
                 {d.publishedVersion && <p className="text-xs text-muted-foreground">Live price now {formatMoney(d.publishedVersion.basePrice, d.publishedVersion.currency || "AED")}.</p>}
+              </Section>
+
+              <Section title="Delivery and collection">
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <FormField label="Weight per unit (kg)" htmlFor="le-weight" error={!pos(f.weight) ? "Above zero" : undefined}>
+                    <Input id="le-weight" type="number" inputMode="decimal" step="any" min="0" value={f.weight} onChange={txt("weight")} />
+                  </FormField>
+                  <FormField label="Length (cm)" htmlFor="le-length" error={!pos(f.length) ? "Above zero" : undefined}>
+                    <Input id="le-length" type="number" inputMode="decimal" step="any" min="0" value={f.length} onChange={txt("length")} />
+                  </FormField>
+                  <FormField label="Width (cm)" htmlFor="le-width" error={!pos(f.width) ? "Above zero" : undefined}>
+                    <Input id="le-width" type="number" inputMode="decimal" step="any" min="0" value={f.width} onChange={txt("width")} />
+                  </FormField>
+                  <FormField label="Height (cm)" htmlFor="le-height" error={!pos(f.height) ? "Above zero" : undefined}>
+                    <Input id="le-height" type="number" inputMode="decimal" step="any" min="0" value={f.height} onChange={txt("height")} />
+                  </FormField>
+                </div>
+                <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                  <label className="flex items-center gap-2">
+                    <Checkbox checked={f.delivery} onCheckedChange={(v) => set({ delivery: v === true })} aria-label="Delivery available" />
+                    Delivery available
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <Checkbox checked={f.selfCollection} onCheckedChange={(v) => set({ selfCollection: v === true })} aria-label="Self-collection available" />
+                    Buyer can collect from the seller
+                  </label>
+                </div>
+                {noMode && <p className="text-xs text-danger-soft-foreground">Allow delivery, collection or both, or buyers can't check out.</p>}
+                <FormField
+                  label="Collection instructions"
+                  htmlFor="le-collect"
+                  hint={`Private: not shown on the public listing. ${f.collectionNotes.length}/500`}
+                  error={notesInvalid ? "Up to 500 characters" : serverFields.collectionInstructions}
+                >
+                  <Textarea id="le-collect" rows={2} value={f.collectionNotes} onChange={txt("collectionNotes")} disabled={!f.selfCollection} />
+                </FormField>
               </Section>
 
               <Section title="Details for this category">

@@ -68,6 +68,39 @@ describe("E9 admin listing edit", () => {
     expect(patch.headers.get("X-Idempotency-Key")).toBeTruthy();
   });
 
+  it("v1.4 L4: compare-at price, minimum order, weight and fulfilment flags are sent only when changed; empty clears", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const l4 = { ...detail, publishedVersion: { ...detail.publishedVersion, compareAtPrice: 130, minOrderQty: null, weightPerUnitKg: null, selfCollectionEligible: null, deliveryEligible: true, collectionInstructions: null } };
+    const { calls } = api([
+      { method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(l4) },
+      { method: "PATCH", path: `/api/v1/admin/listings/${L1}`, respond: () => ok({ listingId: L1, status: "PUBLISHED", resultingState: "APPROVAL_REQUIRED", resultingStateMessage: "Approval required", draftVersionId: "d", publishedVersionId: "v", rowVersion: "x", auditId: "a", allowedOperations: ["EDIT"] }) },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    await userEvent.click(screen.getByRole("button", { name: "Edit listing" }));
+    const dlg = await screen.findByRole("dialog");
+    const compare = await within(dlg).findByLabelText(/Compare-at price/);
+    expect(compare).toHaveValue(130);
+    await userEvent.clear(compare);
+    await userEvent.type(compare, "90");
+    expect(within(dlg).getByText("Must be above the price")).toBeInTheDocument();
+    await userEvent.clear(compare); // empty = remove it
+    await userEvent.type(within(dlg).getByLabelText(/Minimum order/), "5");
+    await userEvent.type(within(dlg).getByLabelText(/Weight per unit/), "2.5");
+    await userEvent.click(within(dlg).getByRole("checkbox", { name: "Self-collection available" }));
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Approved listing terms");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
+    expect(await within(dlg).findByText("Approval required")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({
+      compareAtPrice: null,
+      minOrderQty: 5,
+      weightPerUnitKg: 2.5,
+      selfCollectionEligible: false,
+      reason: "Approved listing terms",
+      rowVersion: "AAAAAAAAB9E=",
+    });
+  });
+
   it("full edit: category (with its details), brand, unit and photos are sent as one PATCH of only what changed", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     const CAT = "77777777-7777-7777-7777-777777777777";
@@ -167,6 +200,60 @@ describe("E9 admin listing edit", () => {
     expect(exec.headers.get("X-Idempotency-Key")).toMatch(/^admin_lst_bulk_/);
     expect(localStorage.getItem("stockout.admin.listingBulkJob")).toBe("job-1");
     expect(jobPolls).toBeGreaterThan(0);
+  });
+
+  it("bulk edit v1.4: unit change needs reviewed price and stock per listing (no conversion); compare-at removal and delivery flag ride along", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const BOX = "99999999-9999-9999-9999-999999999999";
+    const { calls } = api([
+      { method: "GET", path: "/api/v1/admin/catalog/units", respond: () => ok([{ unitId: BOX, name: "Box", symbol: "box", isActive: true }]) },
+      {
+        method: "POST",
+        path: "/api/v1/admin/listings/bulk-update",
+        respond: () => ok({ dryRun: true, previewToken: "tok-3", previewExpiresAtUtc: "2999-01-01T00:00:00Z", jobId: null, jobStatus: null, totalSelected: 2, eligibleCount: 1, blockedCount: 1, items: [
+          { listingId: L1, title: "GI Pipe 2in", oldPrice: 100, newPrice: 1200, oldStockQuantity: 50, newStockQuantity: 4, oldStatus: "PUBLISHED", newStatus: "PUBLISHED", oldQuantityUnitId: "pc", oldQuantityUnitName: "Piece", newQuantityUnitId: BOX, newQuantityUnitName: "Box", oldCompareAtPrice: 130, newCompareAtPrice: null, rowVersion: "r", requiredState: "APPROVAL_REQUIRED", canUpdate: true, blockedReason: null, validationErrors: [] },
+          { listingId: L2, title: "GI Elbow", oldPrice: 50, newPrice: 50, rowVersion: "r", requiredState: null, canUpdate: false, blockedReason: "UNIT_CHANGE_BLOCKED_ACTIVE_RESERVATIONS", validationErrors: [] },
+        ] }),
+      },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    for (const cb of screen.getAllByRole("checkbox", { name: "Select row" })) await userEvent.click(cb);
+    await userEvent.click(screen.getByRole("button", { name: "Edit Selected" }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.click(within(dlg).getByRole("combobox", { name: /^Unit/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "Box (box)" }));
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Sold by the box now");
+    const previewBtn = within(dlg).getByRole("button", { name: "Preview changes" });
+    expect(within(dlg).getByText("Enter the new price and stock for every listing.")).toBeInTheDocument();
+    expect(previewBtn).toBeDisabled();
+    await userEvent.type(within(dlg).getByLabelText("New price for GI Pipe 2in"), "1200");
+    await userEvent.type(within(dlg).getByLabelText("New stock for GI Pipe 2in"), "4");
+    await userEvent.type(within(dlg).getByLabelText("New price for GI Elbow"), "600");
+    await userEvent.type(within(dlg).getByLabelText("New stock for GI Elbow"), "2");
+    await userEvent.type(within(dlg).getByLabelText("New minimum for GI Elbow"), "1");
+    await userEvent.click(within(dlg).getByRole("combobox", { name: /^Compare-at price/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "Remove" }));
+    await userEvent.click(within(dlg).getByRole("combobox", { name: /^Delivery/ }));
+    await userEvent.click(await screen.findByRole("option", { name: "No delivery" }));
+    await userEvent.click(previewBtn);
+    const table = await within(dlg).findByRole("table", { name: "Bulk edit preview" });
+    expect(within(table).getByText("Box")).toBeInTheDocument();
+    const preview = calls.find((c) => c.url.pathname.endsWith("/bulk-update"))!;
+    expect(preview.body).toEqual({
+      listingIds: [L1, L2],
+      changes: {
+        quantityUnitId: BOX,
+        unitAdjustments: [
+          { listingId: L1, basePrice: 1200, stockQuantity: 4 },
+          { listingId: L2, basePrice: 600, stockQuantity: 2, minOrderQty: 1 },
+        ],
+        compareAtPrice: null,
+        deliveryEligible: false,
+      },
+      reason: "Sold by the box now",
+      dryRun: true,
+    });
   });
 
   it("bulk edit: changes category and brand for all selected listings through the server preview", async () => {

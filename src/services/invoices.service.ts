@@ -1,5 +1,5 @@
 import { http } from "@/lib/api/client";
-import type { AdminInvoiceDashboardSummaryDto, AdminInvoiceListQuery, AdminInvoiceListResponseDto, InvoiceDetailDto } from "@/api/types/invoices";
+import type { AdminInvoiceDashboardSummaryDto, AdminInvoiceListQuery, AdminInvoiceListResponseDto, InvoiceDetailDto, InvoiceObligationDto } from "@/api/types/invoices";
 
 /** /api/v1/admin/invoices (AdminInvoicesController, INVOICE-01-FINAL). Credit-note issuance is not wired (owner approval). */
 const BASE = "/api/v1/admin/invoices";
@@ -26,4 +26,9 @@ export const adminInvoicesService = {
   retryPdf: (id: string) => http.post<InvoiceDetailDto>(`${BASE}/${seg(id)}/retry-pdf`),
   /** Re-sends the "invoice ready" email (409 NOTIFICATION_ALREADY_SENT when it was delivered). */
   retryNotification: (id: string) => http.post<InvoiceDetailDto>(`${BASE}/${seg(id)}/retry-notification`),
+  /**
+   * R34: rebuilds the order's invoice obligations from its captured payment (platform admin only; no body). Safe to
+   * repeat: the same obligations come back and nothing is issued twice. Not a Stripe/bank check.
+   */
+  recoverOrder: (orderId: string) => http.post<InvoiceObligationDto[]>(`${BASE}/orders/${seg(orderId)}/recover`),
 };

@@ -217,3 +217,16 @@ export interface AdminInvoiceListQuery {
   page: number;
   pageSize: number;
 }
+
+/** R34: POST /api/v1/admin/invoices/orders/{orderId}/recover → one row per invoice obligation of the order. */
+export interface InvoiceObligationDto {
+  obligationId: string;
+  orderId: string;
+  subOrderId: string | null;
+  documentType: string;
+  eligibilityStatus: string;
+  blockerCode: string | null;
+  blockerReason: string | null;
+  issuedDocumentId: string | null;
+  updatedAtUtc: string;
+}
