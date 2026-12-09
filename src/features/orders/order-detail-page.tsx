@@ -69,8 +69,24 @@ function SellerPart({ so, currency, orderId }: { so: AdminSubOrderDto; currency:
         <span className="font-medium">Seller total {formatMoney(so.subOrderTotal, currency)}</span>
       </div>
       {so.sellerRejectionReason && <p className="border-t border-border px-4 py-2 text-sm text-danger">Reason: {so.sellerRejectionReason}</p>}
+      {so.status === "PENDING_CONFIRMATION" && <AwaitingSeller so={so} />}
       <DeliveryUpdate orderId={orderId} so={so} />
       <DeliveryProof so={so} />
+    </div>
+  );
+}
+
+/**
+ * Before the seller accepts, admins have no action here: the backend has no "accept for the seller" route yet
+ * (escalation CONFIRM_OVERRIDE is switched off as unapproved). Say so instead of showing nothing.
+ */
+function AwaitingSeller({ so }: { so: AdminSubOrderDto }) {
+  return (
+    <div className="border-t border-border px-4 py-3">
+      <Notice tone="warning" title="Waiting for the seller to accept">
+        Admins can&apos;t accept or reject for the seller yet. Contact the seller and ask them to accept or reject it in their Orders page
+        {so.confirmationDeadlineUtc ? ` before ${fmtUtc(so.confirmationDeadlineUtc)}` : ""}. If they don&apos;t respond in time, it moves to Escalations, where you can cancel it.
+      </Notice>
     </div>
   );
 }
@@ -192,7 +208,8 @@ export default function OrderDetailPage() {
   const cur = o.currency || "AED";
   const captured = p?.isPaymentCaptured ?? false;
   const stage = effectiveOrderStatus(o);
-  const cancellable = canCancelOrder(stage, captured);
+  const cancellable = canCancelOrder(stage, captured, p?.capturedAmount ?? 0);
+  const recordsDisagree = !captured && (p?.capturedAmount ?? 0) > 0;
 
   return (
     <>
@@ -211,7 +228,7 @@ export default function OrderDetailPage() {
           </div>
         }
       />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
         <div className="space-y-4">
           <SectionCard>
             <PanelTitle title="Sellers and items" />
@@ -246,7 +263,12 @@ export default function OrderDetailPage() {
             <PanelTitle title="Payment" />
             {p ? (
               <>
-                {!captured && p.authorizedAmount > 0 && o.paymentStatus === "AUTHORIZED" && (
+                {recordsDisagree && (
+                  <Notice tone="warning" className="mb-3" title="Payment records disagree">
+                    A captured amount of {formatMoney(p.capturedAmount, p.currency)} is recorded, but the order isn&apos;t marked as captured. Check this payment in Stripe before telling the buyer anything.
+                  </Notice>
+                )}
+                {!captured && !recordsDisagree && p.authorizedAmount > 0 && o.paymentStatus === "AUTHORIZED" && (
                   <Notice className="mb-3">The buyer&apos;s card is on hold for {formatMoney(p.authorizedAmount, p.currency)}. Nothing has been charged yet.</Notice>
                 )}
                 {p.requiresReconciliation && <Notice tone="danger" className="mb-3" title="Needs reconciliation">{p.failureMessage || p.failureCode || "Check this payment in Stripe."}</Notice>}

@@ -293,6 +293,7 @@ export default function OrdersPage() {
           error={list.error}
           onRetry={() => list.refetch()}
           onRowClick={(o) => setPreview(o)}
+          mobileCard={(o) => <OrderCard o={o} />}
           pagination={{ page: s.page, pageSize: s.pageSize, totalCount: list.data?.totalCount ?? 0, onPageChange: (page) => set({ page }), onPageSizeChange: (pageSize) => set({ pageSize }, { resetPage: true }) }}
           emptyTitle={filtered ? "No orders match these filters" : "No orders yet"}
           emptyDescription="Orders appear here as soon as a buyer places one."
@@ -300,5 +301,34 @@ export default function OrdersPage() {
       </SectionCard>
       <OrderQuickView order={preview} onClose={() => setPreview(null)} />
     </>
+  );
+}
+
+/** Phone layout for one order: the stage and payment are what admins act on, so they sit up front. */
+function OrderCard({ o }: { o: AdminOrderListItemDto }) {
+  const f = orderFulfilment(o.sellers);
+  const pay = orderPayment(o);
+  const clock = confirmBy(o);
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="font-mono text-xs font-medium">{o.orderNumber}</span>
+        <span className="shrink-0 font-medium">{formatMoney(o.totalPayableAmount, o.currency)}</span>
+      </div>
+      <p className="truncate text-xs text-muted-foreground">
+        {friendlyDate(o.createdAtUtc)} · {o.sellers.length ? sellerName(o.sellers[0]) : "—"}
+        {o.sellers.length > 1 ? ` +${o.sellers.length - 1}` : ""}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone={f.tone} dot>
+          {f.label}
+        </Badge>
+        <Badge tone={pay.tone} dot>
+          {pay.label}
+        </Badge>
+        {o.sellers.some((x) => x.isOverdue) ? <Badge tone="danger">Confirmation overdue</Badge> : o.sellers.some((x) => x.isEscalated) ? <Badge tone="warning">Escalated</Badge> : null}
+      </div>
+      {clock && <p className={cn("text-[11px] font-medium", clock.overdue ? "text-danger" : "text-warning-soft-foreground")}>{clock.text}</p>}
+    </div>
   );
 }

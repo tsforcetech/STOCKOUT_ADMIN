@@ -179,7 +179,7 @@ function DetailContent({ correctionId }: { correctionId: string }) {
       )}
       {c.changes.some((x) => x.field === "quantity") && QUANTITY_NOTE[c.quantityApplicationStatus] && <Notice className="mb-4">{QUANTITY_NOTE[c.quantityApplicationStatus]}</Notice>}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0 space-y-4">
           <SectionCard>
             <PanelTitle title="Original vs proposed" />

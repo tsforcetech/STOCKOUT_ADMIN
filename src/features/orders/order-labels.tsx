@@ -42,6 +42,8 @@ export function paymentLabel(status: string | null | undefined, captured: boolea
   if (s === "REFUNDED") return { label: "Refunded", tone: "neutral" };
   if (s === "REFUND_PENDING") return { label: "Refund pending", tone: "warning" };
   if (captured || (s === "CAPTURED" && capturedAmount > 0)) return { label: "Captured", tone: "success" };
+  // A captured amount without the server's captured flag: the records disagree, so never say "not captured".
+  if (capturedAmount > 0) return { label: "Check payment · records disagree", tone: "warning" };
   if (s === "AUTHORIZED") return { label: "Authorised hold · not captured", tone: "info" };
   if (s === "CAPTURE_PENDING") return { label: "Capture pending", tone: "warning" };
   if (s === "VOIDED" || s === "CANCELLED") return { label: "Cancelled / voided", tone: "neutral" };
@@ -90,7 +92,7 @@ export function effectiveOrderStatus(o: { status: string; subOrders: { status: s
 export const showFulfilmentBadge = (status: string, fulfillmentStatus: string | null | undefined) =>
   !!fulfillmentStatus && up(fulfillmentStatus) !== "NOT_STARTED" && up(fulfillmentStatus) !== up(status);
 
-export const canCancelOrder = (status: string, captured: boolean) => (status === "PENDING_CONFIRMATION" || status === "CONFIRMED") && !captured;
+export const canCancelOrder = (status: string, captured: boolean, capturedAmount = 0) => (status === "PENDING_CONFIRMATION" || status === "CONFIRMED") && !captured && !(capturedAmount > 0);
 
 export const ADMIN_ORDER_MESSAGES: Record<string, string> = {
   ORDER_FULFILLMENT_IN_PROGRESS: "A seller has already started fulfilling this order, so it can't be cancelled here.",

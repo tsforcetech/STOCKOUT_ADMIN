@@ -49,7 +49,9 @@ describe("BE-25 admin order monitoring", () => {
       { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: detail() }) },
     ]);
     const { router } = renderWithApp(routes, "/orders");
-    expect(await screen.findByText("SO-10000001")).toBeInTheDocument();
+    expect(within(await screen.findByRole("table")).getByText("SO-10000001")).toBeInTheDocument();
+    // Phone layout: one card per order with its stage and payment up front.
+    expect(within(screen.getByRole("list", { name: "Orders" })).getAllByText("SO-10000001")).toHaveLength(1);
     expect(screen.getByText("1 overdue")).toBeInTheDocument();
     expect(within(screen.getByRole("table")).getByText("Authorised hold · not captured")).toBeInTheDocument();
     expect(within(screen.getByRole("table")).getByText("Captured")).toBeInTheDocument();
@@ -59,7 +61,7 @@ describe("BE-25 admin order monitoring", () => {
     expect(calls.find((c) => c.url.pathname === BASE)!.url.searchParams.get("fromUtc")).toBeTruthy();
     expect(calls.find((c) => c.url.pathname === `${BASE}/summary`)!.url.searchParams.get("fromUtc")).toBeTruthy();
     // A row opens the quick view; "Open order" goes to the full page.
-    await userEvent.click(await screen.findByText("SO-10000001"));
+    await userEvent.click(within(await screen.findByRole("table")).getByText("SO-10000001"));
     const panel = await screen.findByRole("dialog");
     expect(await within(panel).findByText("Industrial Steel Pipe Lot")).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("link", { name: /Open order/ }));
@@ -145,5 +147,15 @@ describe("BE-25 admin order monitoring", () => {
     expect(orderAssetUrl("api/v1/files/f1/download")).toBe(`${env.apiBaseUrl}/api/v1/files/f1/download`);
     expect(orderAssetUrl("https://cdn.example/x.jpg")).toBe("https://cdn.example/x.jpg");
     expect(orderAssetUrl(null)).toBeNull();
+  });
+});
+
+describe("order labels: payment records that disagree", () => {
+  it("never says 'not captured' when a captured amount is recorded, and blocks cancel", async () => {
+    const { paymentLabel, canCancelOrder } = await import("../order-labels");
+    expect(paymentLabel("AUTHORIZED", false, 1354).label).toBe("Check payment · records disagree");
+    expect(paymentLabel("AUTHORIZED", false, 0).label).toBe("Authorised hold · not captured");
+    expect(canCancelOrder("CONFIRMED", false, 1354)).toBe(false);
+    expect(canCancelOrder("CONFIRMED", false, 0)).toBe(true);
   });
 });

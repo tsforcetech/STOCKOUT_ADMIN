@@ -49,6 +49,11 @@ export interface DataTableProps<T> {
   className?: string;
   /** Accessible table caption. */
   caption: string;
+  /**
+   * Optional phone layout: when given, narrow containers show one card per row (with this content) instead of a table
+   * that has to be scrolled sideways to reach the status columns.
+   */
+  mobileCard?: (row: T) => React.ReactNode;
 }
 
 const DEFAULT_SIZES = [10, 20, 50, 100];
@@ -73,6 +78,7 @@ export function DataTable<T>({
   toolbar,
   pageSizeOptions = DEFAULT_SIZES,
   className,
+  mobileCard,
   caption,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = React.useState<SortingState>([]);
@@ -155,7 +161,23 @@ export function DataTable<T>({
       ) : rows.length === 0 ? (
         <EmptyState title={emptyTitle} description={emptyDescription} action={emptyAction} />
       ) : (
-        <div className={cn("relative overflow-x-auto", isFetching && "opacity-70 transition-opacity")}>
+        <>
+        {mobileCard && (
+          <ul className={cn("divide-y divide-border @2xl:hidden", isFetching && "opacity-70 transition-opacity")} aria-label={caption}>
+            {rows.map((row) => (
+              <li key={row.id}>
+                {onRowClick ? (
+                  <button type="button" className="block w-full cursor-pointer px-4 py-3 text-left text-sm text-foreground hover:bg-surface-muted/70" onClick={() => onRowClick(row.original)}>
+                    {mobileCard(row.original)}
+                  </button>
+                ) : (
+                  <div className="px-4 py-3 text-sm text-foreground">{mobileCard(row.original)}</div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className={cn("relative overflow-x-auto", mobileCard && "hidden @2xl:block", isFetching && "opacity-70 transition-opacity")}>
           <table className="w-full min-w-max border-collapse text-sm">
             <caption className="sr-only">{caption}</caption>
             <thead className="sticky top-0 z-10 bg-surface-muted">
@@ -212,6 +234,7 @@ export function DataTable<T>({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {!error && !isLoading && total > 0 && (

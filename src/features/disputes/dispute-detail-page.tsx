@@ -100,7 +100,7 @@ function Content({ disputeId }: { disputeId: string }) {
           {d.requiresDifferentInspector && <span className="text-muted-foreground">Re-inspection needs a different inspector</span>}
         </div>
       </PageHeader>
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0 space-y-4">
           <SectionCard>
             <PanelTitle title="Seller's case" />

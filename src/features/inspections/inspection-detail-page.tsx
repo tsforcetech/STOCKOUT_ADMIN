@@ -115,7 +115,7 @@ function DetailContent({ inspectionId }: { inspectionId: string }) {
         <Notice className="mb-4">Only the assigned inspector, or a user with inspections.override, can record responses and evidence. You need inspections.perform to act.</Notice>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
         <div className="min-w-0 space-y-4">
           <Summary inspection={inspection} />
           <ChecklistPanel key={inspection.inspectionId} inspection={inspection} editable={responsesEditable} />
