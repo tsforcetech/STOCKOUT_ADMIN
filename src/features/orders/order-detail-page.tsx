@@ -21,7 +21,7 @@ import { nonCardPaymentKeys, nonCardPaymentsService } from "@/services/non-card-
 import { Notice, PanelTitle, fmtUtc } from "@/features/listings/shared";
 import { env } from "@/config/env";
 import { DeliveryProof, DeliveryUpdate } from "./delivery-panel";
-import { ADMIN_ORDER_MESSAGES, OrderStatusBadge, PaymentBadge, SubStatusBadge, canCancelOrder, effectiveOrderStatus, showFulfilmentBadge } from "./order-labels";
+import { ADMIN_ORDER_MESSAGES, OrderStatusBadge, PaymentBadge, SubStatusBadge, canCancelOrder, effectiveOrderStatus, isNonCardReference, showFulfilmentBadge } from "./order-labels";
 
 export const adminMessage = (e: unknown) => (isApiError(e) && e.code && ADMIN_ORDER_MESSAGES[e.code]) || (isApiError(e) ? e.message : "Something went wrong.");
 
@@ -246,9 +246,9 @@ export default function OrderDetailPage() {
   const captured = p?.isPaymentCaptured ?? false;
   const stage = effectiveOrderStatus(o);
   const cancellable = canCancelOrder(stage, captured, p?.capturedAmount ?? 0);
-  // Bank transfer / cheque orders carry a StockOut reference (STK-…), card orders a Stripe one (pi_…).
-  const nonCard = !!o.paymentReference && !o.paymentReference.startsWith("pi_");
-  const recordsDisagree = !captured && (p?.capturedAmount ?? 0) > 0;
+  const nonCard = isNonCardReference(o.paymentReference, p?.paymentIntentId);
+  // Only meaningful for cards: a bank receipt sets capturedAmount without the card-style captured flag.
+  const recordsDisagree = !nonCard && !captured && (p?.capturedAmount ?? 0) > 0;
 
   return (
     <>
@@ -262,7 +262,7 @@ export default function OrderDetailPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge value={stage} />
-            <PaymentBadge status={p?.requiresReconciliation ? "RECONCILIATION_REQUIRED" : o.paymentStatus} captured={captured} capturedAmount={p?.capturedAmount} />
+            <PaymentBadge status={p?.requiresReconciliation ? "RECONCILIATION_REQUIRED" : o.paymentStatus} captured={captured} capturedAmount={p?.capturedAmount} nonCard={nonCard} />
             <RefreshButton onClick={() => (void q.refetch(), void tl.refetch())} spinning={q.isFetching} />
           </div>
         }
@@ -298,8 +298,8 @@ export default function OrderDetailPage() {
           </SectionCard>
         </div>
         <div className="space-y-4 lg:sticky lg:top-4">
-          {nonCard && <BankPayment reference={o.paymentReference!} />}
-          {(!nonCard || p?.paymentIntentId) && (
+          {nonCard && <BankPayment reference={(o.paymentReference || p?.paymentIntentId)!} />}
+          {!nonCard && (
           <SectionCard>
             <PanelTitle title="Payment" />
             {p ? (

@@ -152,8 +152,14 @@ describe("BE-25 admin order monitoring", () => {
 
 describe("order labels: payment records that disagree", () => {
   it("never says 'not captured' when a captured amount is recorded, and blocks cancel", async () => {
-    const { paymentLabel, canCancelOrder } = await import("../order-labels");
+    const { paymentLabel, canCancelOrder, isNonCardReference } = await import("../order-labels");
     expect(paymentLabel("AUTHORIZED", false, 1354).label).toBe("Check payment · records disagree");
+    // Bank transfer: Finance's receipt sets capturedAmount; never a Stripe warning.
+    expect(paymentLabel("PENDING_AUTHORIZATION", false, 273, true)).toEqual({ label: "Bank payment received", tone: "success" });
+    expect(paymentLabel("PENDING_AUTHORIZATION", false, 0, true).label).toBe("Awaiting bank payment");
+    expect(paymentLabel("RECONCILIATION_REQUIRED", false, 0, true).label).toBe("Reconciliation required");
+    expect(isNonCardReference(null, "STK-BT-20261209-D8F9F345")).toBe(true);
+    expect(isNonCardReference("pi_123")).toBe(false);
     expect(paymentLabel("AUTHORIZED", false, 0).label).toBe("Authorised hold · not captured");
     expect(canCancelOrder("CONFIRMED", false, 1354)).toBe(false);
     expect(canCancelOrder("CONFIRMED", false, 0)).toBe(true);

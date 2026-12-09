@@ -37,10 +37,16 @@ export function SubStatusBadge({ value, label }: { value: string; label?: string
  * Payment badge (BE-25 §1, §5). An authorised hold is never shown as money received: "Captured" only when the server says
  * isPaymentCaptured (or CAPTURED with a captured amount).
  */
-export function paymentLabel(status: string | null | undefined, captured: boolean, capturedAmount = 0): { label: string; tone: BadgeTone } {
+export function paymentLabel(status: string | null | undefined, captured: boolean, capturedAmount = 0, nonCard = false): { label: string; tone: BadgeTone } {
   const s = (status ?? "").toUpperCase();
   if (s === "REFUNDED") return { label: "Refunded", tone: "neutral" };
   if (s === "REFUND_PENDING") return { label: "Refund pending", tone: "warning" };
+  // Bank transfer / cheque: no card and no Stripe. Money recorded by Finance is money received, whatever the card-style
+  // status fields say (the server leaves them at PENDING_AUTHORIZATION after a receipt is allocated).
+  if (nonCard && s !== "RECONCILIATION_REQUIRED") {
+    if (captured || capturedAmount > 0) return { label: "Bank payment received", tone: "success" };
+    return { label: "Awaiting bank payment", tone: "warning" };
+  }
   if (captured || (s === "CAPTURED" && capturedAmount > 0)) return { label: "Captured", tone: "success" };
   // A captured amount without the server's captured flag: the records disagree, so never say "not captured".
   if (capturedAmount > 0) return { label: "Check payment · records disagree", tone: "warning" };
@@ -54,8 +60,14 @@ export function paymentLabel(status: string | null | undefined, captured: boolea
   return { label: status ? humanize(status) : "—", tone: "neutral" };
 }
 
-export function PaymentBadge({ status, captured, capturedAmount }: { status: string | null | undefined; captured: boolean; capturedAmount?: number }) {
-  const p = paymentLabel(status, captured, capturedAmount);
+/** Bank transfer / cheque orders carry a StockOut reference (STK-…); card orders a Stripe one (pi_…). */
+export function isNonCardReference(...refs: (string | null | undefined)[]): boolean {
+  const ref = refs.find((r) => !!r);
+  return !!ref && !ref.startsWith("pi_");
+}
+
+export function PaymentBadge({ status, captured, capturedAmount, nonCard }: { status: string | null | undefined; captured: boolean; capturedAmount?: number; nonCard?: boolean }) {
+  const p = paymentLabel(status, captured, capturedAmount, nonCard);
   return (
     <Badge tone={p.tone} dot>
       {p.label}
