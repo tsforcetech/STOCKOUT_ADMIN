@@ -100,7 +100,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Inspection disputes", to: "/disputes", icon: ScalesIcon, permission: P.INSPECTIONS_VIEW },
       { label: "Orders", to: "/orders", icon: PackageIcon },
       { label: "Order escalations", to: "/orders/escalations", icon: WarningOctagonIcon },
-      { label: "Delivery", to: "/delivery", icon: TruckIcon, unavailable: true },
+      { label: "Deliveries", to: "/delivery", icon: TruckIcon },
       { label: "Payments & Payouts", to: "/payments", icon: WalletIcon },
       { label: "Invoices", to: "/invoices", icon: ReceiptIcon },
       { label: "Green points", to: "/green-points", icon: LeafIcon, unavailable: true },

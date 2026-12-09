@@ -62,6 +62,14 @@ const appRoutes: RouteObject[] = [
   { path: "payments", lazy: page(() => import("@/features/payments/payments-page")), handle: { crumb: "Payments & Payouts" } },
   { path: "invoices", lazy: page(() => import("@/features/invoices/invoices-page")), handle: { crumb: "Invoices" } },
   {
+    path: "delivery",
+    handle: { crumb: "Deliveries" },
+    children: [
+      { index: true, lazy: page(() => import("@/features/delivery/deliveries-page")) },
+      { path: ":subOrderId", lazy: page(() => import("@/features/delivery/delivery-detail-page")), handle: { crumb: "Shipment" } },
+    ],
+  },
+  {
     path: "orders",
     handle: { crumb: "Orders" },
     children: [
