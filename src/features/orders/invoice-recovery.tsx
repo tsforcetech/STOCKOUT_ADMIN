@@ -1,12 +1,12 @@
 import * as React from "react";
 import { Link } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ReceiptIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Badge, type BadgeTone } from "@/components/ui/misc";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { isApiError } from "@/lib/api/errors";
-import { humanize } from "@/lib/utils/format";
+import { formatMoney, humanize } from "@/lib/utils/format";
 import type { InvoiceObligationDto } from "@/api/types/invoices";
 import { adminInvoiceKeys, adminInvoicesService } from "@/services/invoices.service";
 import { Notice, PanelTitle } from "@/features/listings/shared";
@@ -42,6 +42,9 @@ export function InvoiceRecovery({ orderId, orderNumber, captured }: { orderId: s
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [rows, setRows] = React.useState<InvoiceObligationDto[] | null>(null);
+  // v1.4.1 S11: what has actually been issued for this order (read-only; never triggers recovery).
+  const listQ = { orderId, page: 1, pageSize: 20 };
+  const docs = useQuery({ queryKey: adminInvoiceKeys.list(listQ), queryFn: ({ signal }) => adminInvoicesService.list(listQ, signal) });
 
   const run = async () => {
     setBusy(true);
@@ -74,6 +77,30 @@ export function InvoiceRecovery({ orderId, orderNumber, captured }: { orderId: s
           </Button>
         }
       />
+      {docs.isLoading ? (
+        <p className="text-xs text-muted-foreground">Loading issued invoices…</p>
+      ) : docs.error ? (
+        <Notice tone="danger">Couldn&apos;t load this order&apos;s invoices: {isApiError(docs.error) ? docs.error.message : "try again"}.</Notice>
+      ) : (docs.data?.items.length ?? 0) === 0 ? (
+        <p className="text-sm text-muted-foreground">No invoice has been issued for this order yet (no PDF).</p>
+      ) : (
+        <ul className="divide-y divide-border rounded-lg border border-border text-sm" aria-label="Issued invoices">
+          {docs.data!.items.map((d) => (
+            <li key={d.invoiceId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+              <div className="min-w-0">
+                <p className="font-medium">
+                  <Link to={`/invoices?orderId=${orderId}`} className="underline underline-offset-2">{d.invoiceNumber}</Link> · {DOC_LABELS[d.documentType] ?? humanize(d.documentType)}
+                </p>
+                <p className="text-xs text-muted-foreground">{d.issuerLegalName} · {formatMoney(d.grossTotal, d.currency)}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Badge tone={d.documentStatus === "ISSUED" ? "success" : "warning"}>{humanize(d.documentStatus)}</Badge>
+                <Badge tone={d.pdfStatus === "AVAILABLE" ? "success" : d.pdfStatus === "FAILED" ? "danger" : "warning"}>PDF {humanize(d.pdfStatus).toLowerCase()}</Badge>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {!captured && !rows && <p className="text-xs text-muted-foreground">The payment isn&apos;t captured yet; recovery will be refused until it is.</p>}
       {error && <Notice tone="danger">{error}</Notice>}
       {rows && (

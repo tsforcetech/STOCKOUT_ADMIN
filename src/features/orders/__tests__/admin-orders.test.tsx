@@ -107,6 +107,20 @@ describe("BE-25 admin order monitoring", () => {
     expect(screen.queryByRole("button", { name: "Cancel order" })).not.toBeInTheDocument();
   });
 
+  it("S11: shows what's actually issued for the order (none yet, no PDF) without calling recovery on load", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: detail({ status: "CONFIRMED", paymentStatus: "CAPTURED" }, { isPaymentCaptured: true, capturedAmount: 41.35 }) }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "GET", path: "/api/v1/admin/invoices", respond: () => ({ body: { items: [], page: 1, pageSize: 20, totalCount: 0, totalPages: 0 } }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    expect(await screen.findByText("No invoice has been issued for this order yet (no PDF).")).toBeInTheDocument();
+    expect(calls.some((c) => c.url.pathname.endsWith("/recover"))).toBe(false);
+    expect(calls.find((c) => c.url.pathname === "/api/v1/admin/invoices")?.url.searchParams.get("orderId")).toBe(ORD);
+  });
+
   it("R34: recovers invoices only after confirmation, and shows issued, waiting and blocked separately", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     const { calls } = mockFetch([
