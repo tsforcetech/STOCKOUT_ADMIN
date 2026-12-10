@@ -341,6 +341,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
       if (p.unitId !== undefined) delete next.unitId;
       if (p.attrs) for (const id of Object.keys(p.attrs)) if (p.attrs[id] !== f?.attrs[id]) delete next[`attributes[${id}]`];
       for (const k of Object.keys(p)) delete next[k];
+      if (p.country !== undefined || p.emirate !== undefined || p.city !== undefined) delete next.location;
       return next;
     });
   };
@@ -397,7 +398,9 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   const dimsInvalid = !!f && ![f.weight, f.length, f.width, f.height].every(pos);
   const notesInvalid = !!f && f.collectionNotes.length > 500;
   const noMode = !!f && !f.selfCollection && !f.delivery;
-  const invalid = priceInvalid || stockInvalid || compareInvalid || moqInvalid || dimsInvalid || notesInvalid || noMode || attrErrors.length > 0;
+  // The server needs country, emirate and city together (or none). Legacy drafts can have one missing.
+  const locMissing = !!f && [f.country, f.emirate, f.city].some((x) => x.trim()) && [f.country, f.emirate, f.city].some((x) => !x.trim());
+  const invalid = priceInvalid || stockInvalid || compareInvalid || moqInvalid || dimsInvalid || notesInvalid || noMode || locMissing || attrErrors.length > 0;
   const allowedBrandIds = new Set((catBrands.data ?? []).map((b) => b.brandId));
   const brandOptions = (brands.data ?? []).filter((b) => b.isActive && (allowedBrandIds.size === 0 || allowedBrandIds.has(b.brandId)));
   const brandNotAllowed = !!f?.brandId && allowedBrandIds.size > 0 && !allowedBrandIds.has(f.brandId);
@@ -649,13 +652,13 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
 
               <Section title="Location and expiry">
                 <div className="grid gap-3 sm:grid-cols-4">
-                  <FormField label="Country code" htmlFor="le-country" hint="e.g. AE">
+                  <FormField label="Country code" htmlFor="le-country" error={(locMissing && !f.country.trim() ? "Required: fill in country, emirate and city together, or clear all three." : undefined)} hint="e.g. AE">
                     <Input id="le-country" value={f.country} maxLength={2} onChange={(e) => set({ country: e.target.value.toUpperCase() })} />
                   </FormField>
-                  <FormField label="Emirate / state" htmlFor="le-emirate">
+                  <FormField label="Emirate / state" htmlFor="le-emirate" error={(locMissing && !f.emirate.trim() ? "Required: fill in country, emirate and city together, or clear all three." : undefined)}>
                     <Input id="le-emirate" value={f.emirate} maxLength={100} onChange={txt("emirate")} />
                   </FormField>
-                  <FormField label="City" htmlFor="le-city">
+                  <FormField label="City" htmlFor="le-city" error={(locMissing && !f.city.trim() ? "Required: fill in country, emirate and city together, or clear all three." : undefined) ?? serverFields.location}>
                     <Input id="le-city" value={f.city} maxLength={100} onChange={txt("city")} />
                   </FormField>
                   <FormField label="Expires on" htmlFor="le-expires">

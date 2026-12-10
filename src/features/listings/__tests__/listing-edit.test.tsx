@@ -42,6 +42,21 @@ function api(extra: MockRoute[], listOps: string[] = ["BULK_EDIT"]) {
 }
 
 describe("E9 admin listing edit", () => {
+  it("legacy listing with an incomplete location: points at the empty City field and holds the save until it's filled", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const legacy = { ...detail, publishedVersion: { ...detail.publishedVersion, location: { countryCode: "AE", stateOrEmirate: "DUBAI", city: "" } } };
+    api([{ method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(legacy) }]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    await userEvent.click(screen.getByRole("button", { name: "Edit listing" }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.type(await within(dlg).findByLabelText(/^Title/), " x");
+    expect(within(dlg).getByText(/fill in country, emirate and city together/)).toBeInTheDocument();
+    expect(within(dlg).getByRole("button", { name: "Save changes" })).toBeDisabled();
+    await userEvent.type(within(dlg).getByLabelText("City"), "Jebel Ali");
+    expect(within(dlg).queryByText(/fill in country, emirate and city together/)).not.toBeInTheDocument();
+  });
+
   it("edits only the changed fields with a reason and the listing rowVersion; shows the server's resulting state", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     const { calls } = api([
