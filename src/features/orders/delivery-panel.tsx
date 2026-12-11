@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { FormField } from "@/components/forms/form-field";
+import { ReasonDialog } from "@/components/forms/reason-dialog";
 import { isApiError } from "@/lib/api/errors";
 import type { FulfillmentTarget } from "@/api/types/admin-delivery";
 import type { AdminSubOrderDto } from "@/api/types/admin-orders";
@@ -22,6 +23,7 @@ const MESSAGES: Record<string, string> = {
   INVALID_STATUS: "That delivery step isn't accepted for this order.",
   INVALID_ROW_VERSION: "This order needs reloading. It has been refreshed; try again.",
   INVALID_EVIDENCE: "Enter the proof reference (for example the delivery note or waybill number).",
+  INVALID_REASON: "Enter why this proof is being rejected.",
   FORBIDDEN: "Updating deliveries needs Platform Admin authority.",
   LIFECYCLE_ERROR: "The delivery update was refused. Reload the order and check its current step.",
 };
@@ -149,6 +151,8 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [verifying, setVerifying] = React.useState<string | null>(null);
+  const [rejecting, setRejecting] = React.useState<{ evidenceId: string; reference: string } | null>(null);
+  const [rejectBusy, setRejectBusy] = React.useState(false);
   if (!show) return null;
 
   // E2: the sub-order's own flag is what opens buyer acceptance; an evidence row marked VERIFIED alone isn't enough.
@@ -164,6 +168,24 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
       setError(message(e));
     } finally {
       setVerifying(null);
+    }
+  };
+
+  // B3: an unsuitable proof (placeholder reference, no file) is rejected with a reason; the server keeps the record,
+  // recalculates the sub-order's verified flag from what's left, and answers 409 if the part changed meanwhile.
+  const reject = async (reason: string) => {
+    if (!rejecting) return;
+    setRejectBusy(true);
+    setError(null);
+    try {
+      await adminDeliveryService.rejectEvidence(so.subOrderId, rejecting.evidenceId, so.rowVersion, reason);
+      setRejecting(null);
+    } catch (e) {
+      setError(message(e));
+      setRejecting(null);
+    } finally {
+      setRejectBusy(false);
+      await Promise.all([qc.invalidateQueries({ queryKey: adminDeliveryKeys.evidence(so.subOrderId) }), qc.invalidateQueries({ queryKey: adminOrderKeys.all })]);
     }
   };
 
@@ -210,6 +232,12 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
                   Verify proof
                 </Button>
               )}
+              {!e.fileAssetId && <span className="text-xs text-warning-soft-foreground">no file attached</span>}
+              {!["REJECTED", "INVALID", "VOIDED"].includes(e.verificationStatus.toUpperCase()) && (
+                <Button size="sm" variant="ghost" className="h-6 px-2 text-xs text-danger" disabled={!!verifying || rejectBusy} onClick={() => setRejecting({ evidenceId: e.evidenceId, reference: e.documentReference ?? "" })}>
+                  Reject proof
+                </Button>
+              )}
               {e.notes && <span className="w-full text-xs text-muted-foreground">{e.notes}</span>}
             </li>
           ))}
@@ -235,6 +263,20 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
           {error}
         </p>
       )}
+      <ReasonDialog
+        open={!!rejecting}
+        onOpenChange={(v) => !v && !rejectBusy && setRejecting(null)}
+        title="Reject this proof?"
+        description={
+          <>
+            Proof <span className="font-mono">{rejecting?.reference || "—"}</span> will be marked rejected and kept on record. If it was the only verified proof, the buyer can no longer accept until genuine proof is verified.
+          </>
+        }
+        confirmLabel="Reject proof"
+        reasonLabel="Why is this proof unsuitable?"
+        loading={rejectBusy}
+        onConfirm={(r) => void reject(r.trim())}
+      />
     </div>
   );
 }

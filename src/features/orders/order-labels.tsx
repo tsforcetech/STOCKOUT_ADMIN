@@ -60,10 +60,16 @@ export function paymentLabel(status: string | null | undefined, captured: boolea
   return { label: status ? humanize(status) : "—", tone: "neutral" };
 }
 
-/** Bank transfer / cheque orders carry a StockOut reference (STK-…); card orders a Stripe one (pi_…). */
-export function isNonCardReference(...refs: (string | null | undefined)[]): boolean {
-  const ref = refs.find((r) => !!r);
-  return !!ref && !ref.startsWith("pi_");
+/**
+ * B2 (handoff 2026-12-11): the server's paymentMethod is authoritative (CARD / BANK_TRANSFER / CHEQUE). No guessing from the
+ * reference prefix, and an unknown or missing method is never shown as card.
+ */
+const NON_CARD_METHODS = new Set(["BANK_TRANSFER", "CHEQUE"]);
+export const isNonCardMethod = (method: string | null | undefined) => NON_CARD_METHODS.has((method ?? "").toUpperCase());
+const METHOD_LABEL: Record<string, string> = { CARD: "Card", BANK_TRANSFER: "Bank transfer", CHEQUE: "Cheque" };
+export function paymentMethodLabel(method: string | null | undefined): string {
+  const m = (method ?? "").toUpperCase();
+  return m ? (METHOD_LABEL[m] ?? humanize(m)) : "Method not recorded";
 }
 
 export function PaymentBadge({ status, captured, capturedAmount, nonCard }: { status: string | null | undefined; captured: boolean; capturedAmount?: number; nonCard?: boolean }) {

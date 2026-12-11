@@ -28,6 +28,9 @@ export const adminDeliveryService = {
   /** E2: verifies a recorded proof and sets the sub-order's verified-proof flag (opens buyer acceptance). If-Match = sub-order rowVersion. */
   verifyEvidence: (subOrderId: string, evidenceId: string, rowVersion: string) =>
     http.post<AdminSubOrderDto>(`${base}/suborders/${seg(subOrderId)}/evidence/${seg(evidenceId)}/verify`, undefined, { headers: { "If-Match": rowVersion } }),
+  /** B3: POST …/evidence/{evidenceId}/reject — RejectDeliveryEvidenceRequestDto { reason }, If-Match sub-order rowVersion. */
+  rejectEvidence: (subOrderId: string, evidenceId: string, rowVersion: string, reason: string) =>
+    http.post<AdminSubOrderDto>(`${base}/suborders/${seg(subOrderId)}/evidence/${seg(evidenceId)}/reject`, { reason }, { headers: { "If-Match": rowVersion } }),
   recordEvidence: (subOrderId: string, body: RecordDeliveryEvidenceRequest) => http.post<OrderDeliveryEvidenceDto>(`${base}/suborders/${seg(subOrderId)}/evidence`, body),
   /** Bare array; page ≥ 1, pageSize 1–100, optional status. */
   claims: (q: { page: number; pageSize: number; status?: string }, signal?: AbortSignal) =>

@@ -22,7 +22,7 @@ import { nonCardPaymentKeys, nonCardPaymentsService } from "@/services/non-card-
 import { Notice, PanelTitle, fmtUtc } from "@/features/listings/shared";
 import { env } from "@/config/env";
 import { DeliveryProof, DeliveryUpdate } from "./delivery-panel";
-import { ADMIN_ORDER_MESSAGES, OrderStatusBadge, PaymentBadge, SubStatusBadge, canCancelOrder, effectiveOrderStatus, isNonCardReference, showFulfilmentBadge } from "./order-labels";
+import { ADMIN_ORDER_MESSAGES, OrderStatusBadge, PaymentBadge, SubStatusBadge, canCancelOrder, effectiveOrderStatus, isNonCardMethod, showFulfilmentBadge } from "./order-labels";
 
 export const adminMessage = (e: unknown) => (isApiError(e) && e.code && ADMIN_ORDER_MESSAGES[e.code]) || (isApiError(e) ? e.message : "Something went wrong.");
 
@@ -384,7 +384,7 @@ export default function OrderDetailPage() {
   const captured = p?.isPaymentCaptured ?? false;
   const stage = effectiveOrderStatus(o);
   const cancellable = canCancelOrder(stage, captured, p?.capturedAmount ?? 0);
-  const nonCard = isNonCardReference(o.paymentReference, p?.paymentIntentId);
+  const nonCard = isNonCardMethod(p?.paymentMethod);
   // Only meaningful for cards: a bank receipt sets capturedAmount without the card-style captured flag.
   const recordsDisagree = !nonCard && !captured && (p?.capturedAmount ?? 0) > 0;
 

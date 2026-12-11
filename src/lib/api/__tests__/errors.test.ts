@@ -47,6 +47,17 @@ describe("apiErrorFromResponse", () => {
     expect(err.kind).toBe("server");
   });
 
+  it("B13: adds the server trace id as a support reference on 5xx, never the raw message", () => {
+    const body = { error: "INTERNAL_SERVER_ERROR", message: "An unexpected error occurred processing your request.", traceId: "684c76f0", correlationId: "3b10e97d" };
+    const err = apiErrorFromResponse(500, body, {});
+    expect(err.message).toBe("The server encountered an error. Please try again later. Support reference: 684c76f0");
+    expect(err.traceId).toBe("684c76f0");
+    expect(err.correlationId).toBe("3b10e97d");
+    const fromHeaders = apiErrorFromResponse(500, "", { traceId: null, correlationId: "cor-9" });
+    expect(fromHeaders.message).toContain("Support reference: cor-9");
+    expect(apiErrorFromResponse(409, { traceId: "t1", message: "Changed" }, {}).message).toBe("Changed");
+  });
+
   it("captures Retry-After and request id", () => {
     const err = apiErrorFromResponse(429, { code: "rate_limit_exceeded" }, { retryAfter: "42", requestId: "req-1" });
     expect(err.retryAfterSeconds).toBe(42);

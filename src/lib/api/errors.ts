@@ -28,6 +28,9 @@ export interface ApiErrorInit {
   code?: string;
   fieldErrors?: FieldErrors;
   requestId?: string;
+  /** B13: server trace / correlation ids for 5xx support references. */
+  traceId?: string;
+  correlationId?: string;
   retryAfterSeconds?: number;
   body?: unknown;
 }
@@ -38,6 +41,8 @@ export class ApiError extends Error {
   readonly code?: string;
   readonly fieldErrors: FieldErrors;
   readonly requestId?: string;
+  readonly traceId?: string;
+  readonly correlationId?: string;
   readonly retryAfterSeconds?: number;
   readonly body?: unknown;
 
@@ -49,6 +54,8 @@ export class ApiError extends Error {
     this.code = init.code;
     this.fieldErrors = init.fieldErrors ?? {};
     this.requestId = init.requestId;
+    this.traceId = init.traceId;
+    this.correlationId = init.correlationId;
     this.retryAfterSeconds = init.retryAfterSeconds;
     this.body = init.body;
   }
@@ -168,13 +175,20 @@ export function defaultMessageFor(kind: ApiErrorKind): string {
 export function apiErrorFromResponse(
   status: number,
   body: unknown,
-  headers: { requestId?: string; retryAfter?: string | null },
+  headers: { requestId?: string; retryAfter?: string | null; traceId?: string | null; correlationId?: string | null },
 ): ApiError {
   const parsed = parseErrorBody(body);
   const kind = kindForStatus(status, Boolean(parsed.fieldErrors));
   const retryAfter = headers.retryAfter ? Number.parseInt(headers.retryAfter, 10) : undefined;
-  // Never surface raw server stack traces / internal messages for 5xx.
-  const message = status >= 500 ? DEFAULT_MESSAGES[kind] : (parsed.message ?? DEFAULT_MESSAGES[kind]);
+  // B13: services/gateway return { error, message, traceId, correlationId } and X-Trace-Id / X-Correlation-Id on 5xx.
+  const traceId = (isRecord(body) ? str(body.traceId) : undefined) ?? str(headers.traceId) ?? undefined;
+  const correlationId = (isRecord(body) ? str(body.correlationId) : undefined) ?? str(headers.correlationId) ?? undefined;
+  const ref = traceId ?? correlationId;
+  // Never surface raw server stack traces / internal messages for 5xx — only a support reference.
+  const message =
+    status >= 500
+      ? `${DEFAULT_MESSAGES[kind]}${ref ? ` Support reference: ${ref}` : ""}`
+      : (parsed.message ?? DEFAULT_MESSAGES[kind]);
   return new ApiError({
     kind,
     status,
@@ -182,6 +196,8 @@ export function apiErrorFromResponse(
     code: parsed.code,
     fieldErrors: parsed.fieldErrors,
     requestId: headers.requestId,
+    traceId,
+    correlationId,
     retryAfterSeconds: Number.isFinite(retryAfter) ? retryAfter : undefined,
     body,
   });

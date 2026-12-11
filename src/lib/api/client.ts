@@ -173,6 +173,8 @@ async function send(method: string, path: string, options: RequestOptions, isRet
   if (!response.ok) {
     throw apiErrorFromResponse(response.status, parsed, {
       requestId: response.headers.get("X-Request-Id") ?? response.headers.get("X-Correlation-Id") ?? undefined,
+      traceId: response.headers.get("X-Trace-Id"),
+      correlationId: response.headers.get("X-Correlation-Id"),
       retryAfter: response.headers.get("Retry-After"),
     });
   }

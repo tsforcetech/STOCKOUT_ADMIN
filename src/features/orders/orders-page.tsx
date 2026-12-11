@@ -19,7 +19,7 @@ import type { AdminOrderListItemDto } from "@/api/types/admin-orders";
 import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
 import { sellersService } from "@/services/sellers.service";
 import { fmtUtc } from "@/features/listings/shared";
-import { OrdersAccessNotice, PAYMENT_STATUS_FILTER, paymentLabel } from "./order-labels";
+import { OrdersAccessNotice, PAYMENT_STATUS_FILTER, paymentLabel, paymentMethodLabel } from "./order-labels";
 import { RANGES, confirmBy, friendlyDate, orderFulfilment, orderPayment, ordersCsv, rangeBounds } from "./order-list-helpers";
 import { OrderQuickView } from "./order-quick-view";
 
@@ -163,6 +163,7 @@ export default function OrdersPage() {
               <Badge tone={p.tone} dot>
                 {p.label}
               </Badge>
+              <span className="text-[11px] text-muted-foreground">{paymentMethodLabel(row.original.paymentMethod)}</span>
               {row.original.isPaymentCaptured && <span className="text-[11px] text-muted-foreground">{formatMoney(row.original.capturedAmount, row.original.currency)} captured</span>}
             </div>
           );

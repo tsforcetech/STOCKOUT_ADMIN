@@ -52,7 +52,11 @@ export interface AdminOrderListItemDto {
   currency: string;
   orderStatus: string;
   paymentStatus: string;
+  /** B2: authoritative CARD / BANK_TRANSFER / CHEQUE (AdminOrderListItemDto.PaymentMethod). */
+  paymentMethod?: string | null;
+  paymentProvider?: string | null;
   paymentReference: string | null;
+  paymentAuthorizedAtUtc?: string | null;
   paymentPreAuthAttemptId: string | null;
   preAuthInternalStatus: string | null;
   preAuthRecoveryStatus: string | null;
@@ -183,6 +187,8 @@ export interface AdminOrderDto {
 export interface AdminOrderPaymentDto {
   attemptId: string | null;
   paymentIntentId: string | null;
+  /** B2: AdminOrderPaymentSummaryDto.PaymentMethod (CARD / BANK_TRANSFER / CHEQUE). */
+  paymentMethod?: string | null;
   paymentProvider: string | null;
   captureMethod: string | null;
   orderPaymentStatus: string;

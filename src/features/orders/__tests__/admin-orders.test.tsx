@@ -192,14 +192,19 @@ describe("BE-25 admin order monitoring", () => {
 
 describe("order labels: payment records that disagree", () => {
   it("never says 'not captured' when a captured amount is recorded, and blocks cancel", async () => {
-    const { paymentLabel, canCancelOrder, isNonCardReference } = await import("../order-labels");
+    const { paymentLabel, canCancelOrder, isNonCardMethod, paymentMethodLabel } = await import("../order-labels");
     expect(paymentLabel("AUTHORIZED", false, 1354).label).toBe("Check payment · records disagree");
     // Bank transfer: Finance's receipt sets capturedAmount; never a Stripe warning.
     expect(paymentLabel("PENDING_AUTHORIZATION", false, 273, true)).toEqual({ label: "Bank payment received", tone: "success" });
     expect(paymentLabel("PENDING_AUTHORIZATION", false, 0, true).label).toBe("Awaiting bank payment");
     expect(paymentLabel("RECONCILIATION_REQUIRED", false, 0, true).label).toBe("Reconciliation required");
-    expect(isNonCardReference(null, "STK-BT-20261209-D8F9F345")).toBe(true);
-    expect(isNonCardReference("pi_123")).toBe(false);
+    // B2: the server's paymentMethod decides; the reference prefix is not used, and unknown is never "Card".
+    expect(isNonCardMethod("BANK_TRANSFER")).toBe(true);
+    expect(isNonCardMethod("CHEQUE")).toBe(true);
+    expect(isNonCardMethod("CARD")).toBe(false);
+    expect(paymentMethodLabel("CHEQUE")).toBe("Cheque");
+    expect(paymentMethodLabel(null)).toBe("Method not recorded");
+    expect(paymentMethodLabel("WIRE_LEGACY")).not.toBe("Card");
     expect(paymentLabel("AUTHORIZED", false, 0).label).toBe("Authorised hold · not captured");
     expect(canCancelOrder("CONFIRMED", false, 1354)).toBe(false);
     expect(canCancelOrder("CONFIRMED", false, 0)).toBe(true);
@@ -212,7 +217,7 @@ describe("bank transfer order: buyer proof is reachable from the order page", ()
     const ob = { obligationId: "ob-1", orderId: ORD, orderNumber: "SO-10000001", buyerOrganizationId: null, paymentMethod: "BANK_TRANSFER", expectedAmount: 41.35, confirmedReceivedAmount: 0, allocatedAmount: 0, outstandingAmount: 41.35, excessAmount: 0, currency: "AED", obligationStatus: "EVIDENCE_SUBMITTED", evidenceStatus: "SUBMITTED", chequeStatus: null, reconciliationStatus: null, paymentReference: "STK-BT-1", reservationDeadlineUtc: "2026-12-14T12:00:00Z", clearedAtUtc: null, createdAtUtc: "2026-12-09T03:06:00Z" };
     mockFetch([
       ...sessionRoutes(["catalog:listings:view"]),
-      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: detail({ paymentReference: "STK-BT-1", paymentStatus: "PENDING_AUTHORIZATION" }, { paymentIntentId: null }) }) },
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: detail({ paymentReference: "STK-BT-1", paymentStatus: "PENDING_AUTHORIZATION" }, { paymentIntentId: null, paymentMethod: "BANK_TRANSFER", paymentProvider: "APPROVED_BANK_ARRANGEMENT" }) }) },
       { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
       { method: "GET", path: "/api/v1/admin/payments", respond: () => ({ body: { items: [ob], totalCount: 1, page: 1, pageSize: 1 } }) },
     ]);
@@ -292,5 +297,27 @@ describe("E5 accept / reject for the seller; E2 verify proof", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Verify proof" }));
     await waitFor(() => expect(calls.some((c) => c.url.pathname.endsWith("/verify"))).toBe(true));
     expect(calls.find((c) => c.url.pathname.endsWith("/verify"))!.headers.get("If-Match")).toBe("AAAAAAAAB9E=");
+  });
+
+  it("B3: rejects a placeholder proof (no file) with a reason and the sub-order rowVersion as If-Match", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const delivered = detail({ subOrders: [{ ...detail().order.subOrders[0], status: "DELIVERED", fulfillmentStatus: "DELIVERED", rowVersion: "AAAAAAAAB9E=", isDeliveryProofVerified: false }] });
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: delivered }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "GET", path: `${BASE}/suborders/s-1/evidence`, respond: () => ({ body: [{ evidenceId: "ev-9", subOrderId: "s-1", orderId: ORD, evidenceType: "STOCKOUT_DELIVERY_PROOF", fileAssetId: null, documentReference: "1234", recordedBy: "a", recordedAtUtc: "2026-12-09T09:00:00Z", verificationStatus: "VERIFIED", verifiedBy: "a", verifiedAtUtc: null, notes: null }] }) },
+      { method: "POST", path: `${BASE}/suborders/s-1/evidence/ev-9/reject`, respond: () => ({ body: {} }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    expect(await screen.findByText("no file attached")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Reject proof" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await userEvent.type(within(dialog).getByLabelText(/Why is this proof unsuitable/), "Placeholder reference, no file");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reject proof" }));
+    await waitFor(() => expect(calls.some((c) => c.url.pathname.endsWith("/ev-9/reject"))).toBe(true));
+    const call = calls.find((c) => c.url.pathname.endsWith("/ev-9/reject"))!;
+    expect(call.headers.get("If-Match")).toBe("AAAAAAAAB9E=");
+    expect(call.body).toEqual({ reason: "Placeholder reference, no file" });
   });
 });

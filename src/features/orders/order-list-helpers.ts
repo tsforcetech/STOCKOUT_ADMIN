@@ -1,6 +1,6 @@
 import type { BadgeTone } from "@/components/ui/misc";
 import type { AdminOrderListItemDto } from "@/api/types/admin-orders";
-import { isNonCardReference, paymentLabel } from "./order-labels";
+import { isNonCardMethod, paymentLabel } from "./order-labels";
 
 const up = (v: string | null | undefined) => (v ?? "").toUpperCase();
 
@@ -37,8 +37,8 @@ export function orderFulfilment(sellers: Pick<AdminOrderListItemDto["sellers"][n
 }
 
 /** Payment column wording: a hold is never shown as money received. */
-export function orderPayment(o: Pick<AdminOrderListItemDto, "paymentStatus" | "isPaymentCaptured" | "capturedAmount" | "requiresPaymentReconciliation"> & { paymentReference?: string | null }) {
-  return paymentLabel(o.requiresPaymentReconciliation ? "RECONCILIATION_REQUIRED" : o.paymentStatus, o.isPaymentCaptured, o.capturedAmount, isNonCardReference(o.paymentReference));
+export function orderPayment(o: Pick<AdminOrderListItemDto, "paymentStatus" | "isPaymentCaptured" | "capturedAmount" | "requiresPaymentReconciliation"> & { paymentMethod?: string | null }) {
+  return paymentLabel(o.requiresPaymentReconciliation ? "RECONCILIATION_REQUIRED" : o.paymentStatus, o.isPaymentCaptured, o.capturedAmount, isNonCardMethod(o.paymentMethod));
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
