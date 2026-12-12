@@ -50,7 +50,8 @@ export function SlaBadge({ b }: { b: { reviewSlaStatus?: string | null; isOverdu
   );
 }
 
-export const buyerName = (b: { fullName?: string | null; legalName?: string | null; tradingName?: string | null }) => b.fullName?.trim() || b.legalName?.trim() || b.tradingName?.trim() || "Unnamed buyer";
+/** Company name first (trading, then legal name); the person's name only for buyers without a company. */
+export const buyerName = (b: { fullName?: string | null; legalName?: string | null; tradingName?: string | null }) => b.tradingName?.trim() || b.legalName?.trim() || b.fullName?.trim() || "Unnamed buyer";
 
 /** PR_BUYER_ADMIN_VERIFY / _REJECT: allowed while SUBMITTED or UNDER_REVIEW, or whenever re-verification is required (migration 039). */
 export const canDecideBuyer = (b: BuyerLike) => b.orgStatus !== "SUSPENDED" && (b.verificationStatus === "SUBMITTED" || b.verificationStatus === "UNDER_REVIEW" || b.requiresReverification);
