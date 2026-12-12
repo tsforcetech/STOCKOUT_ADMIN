@@ -58,6 +58,17 @@ export interface DataTableProps<T> {
 
 const DEFAULT_SIZES = [10, 20, 50, 100];
 
+/**
+ * The selection checkbox and the row actions stay pinned to the left/right edges while the rest of a wide table
+ * scrolls sideways, so ticking a row or opening it never needs horizontal scrolling.
+ */
+function pinClass(columnId: string, part: "head" | "cell") {
+  const bg = part === "head" ? "bg-surface-muted" : "bg-surface group-hover:bg-surface-muted group-data-[state=selected]:bg-action-soft";
+  if (columnId === "__select") return cn("sticky left-0 z-[2]", bg);
+  if (columnId === "actions") return cn("sticky right-0 z-[2] shadow-[-10px_0_12px_-12px_rgb(0_0_0/0.35)]", bg);
+  return undefined;
+}
+
 export function DataTable<T>({
   columns,
   data,
@@ -192,7 +203,7 @@ export function DataTable<T>({
                         scope="col"
                         style={{ width: header.column.columnDef.size !== 150 ? header.column.columnDef.size : undefined }}
                         aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
-                        className="h-11 whitespace-nowrap border-b border-border px-4 text-left text-sm font-medium text-foreground"
+                        className={cn("h-11 whitespace-nowrap border-b border-border px-4 text-left text-sm font-medium text-foreground", pinClass(header.column.id, "head"))}
                       >
                         {header.isPlaceholder ? null : canSort ? (
                           <button type="button" className="-ml-1 inline-flex cursor-pointer items-center gap-1 rounded px-1 hover:text-muted-foreground" onClick={header.column.getToggleSortingHandler()}>
@@ -213,7 +224,7 @@ export function DataTable<T>({
                 <tr
                   key={row.id}
                   data-state={row.getIsSelected() ? "selected" : undefined}
-                  className={cn("transition-colors hover:bg-surface-muted/70 data-[state=selected]:bg-action-soft/60", onRowClick && "cursor-pointer")}
+                  className={cn("group transition-colors hover:bg-surface-muted/70 data-[state=selected]:bg-action-soft/60", onRowClick && "cursor-pointer")}
                   onClick={onRowClick ? () => onRowClick(row.original) : undefined}
                   onKeyDown={
                     onRowClick
@@ -225,7 +236,7 @@ export function DataTable<T>({
                   tabIndex={onRowClick ? 0 : undefined}
                 >
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id} className="h-[60px] whitespace-nowrap px-4 py-2.5 align-middle text-sm text-foreground">
+                    <td key={cell.id} className={cn("h-[60px] whitespace-nowrap px-4 py-2.5 align-middle text-sm text-foreground", pinClass(cell.column.id, "cell"))}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>
                   ))}

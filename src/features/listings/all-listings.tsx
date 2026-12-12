@@ -198,8 +198,8 @@ export function AllListings() {
         cell: ({ row }) => (
           <div className="flex min-w-0 items-center gap-3">
             <Thumb listing={{ ...row.original, versionId: versionToOpen(row.original) }} className="size-11 shrink-0 rounded-md" />
-            <span className="min-w-0">
-              <span className="block truncate font-medium text-foreground">{row.original.title || "Untitled listing"}</span>
+            <span className="min-w-0 max-w-[22rem] whitespace-normal">
+              <span className="line-clamp-2 font-medium text-foreground" title={row.original.title || undefined}>{row.original.title || "Untitled listing"}</span>
               <span className="block text-xs text-muted-foreground">{row.original.listingNumber}</span>
             </span>
           </div>
