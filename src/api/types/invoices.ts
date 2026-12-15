@@ -13,7 +13,10 @@ export type InvoiceDocumentType =
   | "STOCKOUT_DELIVERY_TAX_INVOICE"
   | "MATERIALS_CREDIT_NOTE"
   | "SERVICE_CHARGE_CREDIT_NOTE"
-  | "DELIVERY_CREDIT_NOTE";
+  | "DELIVERY_CREDIT_NOTE"
+  | "PURCHASE_ORDER"
+  | "STOCKOUT_BUYER_TAX_INVOICE"
+  | "PAYOUT_STATEMENT";
 
 /** C# InvoiceSummaryDto. */
 export interface InvoiceSummaryDto {

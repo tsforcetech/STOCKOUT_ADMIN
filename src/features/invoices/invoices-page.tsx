@@ -36,6 +36,10 @@ export const DOC_TYPES: Array<[string, string]> = [
   ["MATERIALS_CREDIT_NOTE", "Materials credit note"],
   ["DELIVERY_CREDIT_NOTE", "Delivery credit note"],
   ["SERVICE_CHARGE_CREDIT_NOTE", "Service charge credit note"],
+  // Rev.01 (StockOut buys from the seller and resells): buyer PO, StockOut's tax invoice to the buyer, seller payout statement.
+  ["PURCHASE_ORDER", "Buyer purchase order"],
+  ["STOCKOUT_BUYER_TAX_INVOICE", "StockOut tax invoice (to buyer)"],
+  ["PAYOUT_STATEMENT", "Seller payout statement"],
 ];
 const DOC_LABEL = Object.fromEntries(DOC_TYPES);
 const STATUSES = ["ISSUED", "PARTIALLY_CREDITED", "FULLY_CREDITED", "UNDER_RECONCILIATION", "DRAFT"];

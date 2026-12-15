@@ -34,6 +34,8 @@ import { cn } from "@/lib/utils/cn";
 import type { PaymentRefundEvaluationDto } from "@/api/types/financial";
 import { Execution } from "./execution";
 import { NonCardPayments } from "./non-card-payments";
+import { PayoutBatches } from "./payout-batches";
+import { Rev01RefundCheck } from "./rev01-refund";
 import type { AdminOrderListItemDto } from "@/api/types/admin-orders";
 import {
   adminOrderKeys,
@@ -727,11 +729,14 @@ export default function PaymentsPage() {
         items={[
           { value: "card", label: "Card payments" },
           { value: "noncard", label: "Bank transfer & cheque" },
+          { value: "payouts", label: "Seller bank payouts" },
         ]}
         value={s.view}
         onChange={(view) => set({ view })}
       />
-      {s.view === "noncard" ? (
+      {s.view === "payouts" ? (
+        <PayoutBatches />
+      ) : s.view === "noncard" ? (
         <NonCardPayments
           state={{
             method: s.method,
@@ -887,6 +892,7 @@ export default function PaymentsPage() {
                       subOrderId={s.subOrder}
                       asOf={s.asOf}
                     />
+                    <Rev01RefundCheck orderId={s.order} subOrderId={s.subOrder} />
                   </>
                 )}
               </section>

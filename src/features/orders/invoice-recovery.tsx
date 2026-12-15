@@ -23,6 +23,9 @@ const DOC_LABELS: Record<string, string> = {
   SELLER_MATERIALS_COMMERCIAL_INVOICE: "Seller commercial invoice (to buyer)",
   STOCKOUT_SERVICE_CHARGE_INVOICE: "Stockout service charge (to seller)",
   STOCKOUT_DELIVERY_TAX_INVOICE: "Stockout delivery invoice (to buyer)",
+  PURCHASE_ORDER: "Purchase order (to buyer)",
+  STOCKOUT_BUYER_TAX_INVOICE: "Stockout tax invoice (to buyer)",
+  PAYOUT_STATEMENT: "Payout statement (to seller)",
 };
 
 function tone(o: InvoiceObligationDto): BadgeTone {
