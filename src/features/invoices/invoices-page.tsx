@@ -235,8 +235,9 @@ function InvoiceDetail({ id, onOpenChange }: { id: string | null; onOpenChange: 
 }
 
 export default function InvoicesPage() {
-  const [state, setState] = useUrlState({ page: 1, pageSize: 20, invoiceNumber: "", documentType: "", documentStatus: "", orderId: "" });
-  const [openId, setOpenId] = React.useState<string | null>(null);
+  const [state, setState] = useUrlState({ page: 1, pageSize: 20, invoiceNumber: "", documentType: "", documentStatus: "", orderId: "", open: "" });
+  // ?open=<invoiceId> (from a notification) opens that invoice.
+  const [openId, setOpenId] = React.useState<string | null>(() => (state.open ? String(state.open) : null));
   const query = React.useMemo<AdminInvoiceListQuery>(
     () => ({ page: state.page, pageSize: state.pageSize, invoiceNumber: state.invoiceNumber, documentType: state.documentType, documentStatus: state.documentStatus, orderId: state.orderId }),
     [state.page, state.pageSize, state.invoiceNumber, state.documentType, state.documentStatus, state.orderId],

@@ -92,6 +92,7 @@ const appRoutes: RouteObject[] = [
   { path: "policies", lazy: page(() => import("@/features/policies/policies-page")), handle: { crumb: "Policies" } },
   { path: "notifications", lazy: page(() => import("@/features/notifications/templates-page")), handle: { crumb: "Notification templates" } },
   { path: "inbox", lazy: page(() => import("@/features/inbox/inbox-page")), handle: { crumb: "Inbox" } },
+  { path: "go/:kind/:id", lazy: page(() => import("@/features/inbox/go-page")), handle: { crumb: "Opening" } },
   {
     path: "team",
     handle: { crumb: "Team & Access" },

@@ -34,6 +34,13 @@ export function inboxHref(n: { navigationTarget: string | null; relatedEntityTyp
   if (type === "ORDER" && id) return `/orders/${id}`;
   if (type === "ESCALATION" && id) return `/orders/escalations/${id}`;
   if (type === "CLAIM") return "/orders/claims";
+  if (!id) return null;
+  // No direct page for these ids: /go/... looks the record up and opens the right screen.
+  if (type === "LISTING") return `/go/listing/${id}`;
+  if (type === "SUB_ORDER" || type === "SUBORDER") return `/go/suborder/${id}`;
+  if (type === "SELLER_ORGANIZATION" || type === "SELLER" || type === "SELLER_VERIFICATION") return `/sellers?open=${id}`;
+  if (type === "BUYER_ORGANIZATION" || type === "BUYER" || type === "BUYER_VERIFICATION") return `/buyers?open=${id}`;
+  if (type === "INVOICE") return `/invoices?open=${id}`;
   return null;
 }
 

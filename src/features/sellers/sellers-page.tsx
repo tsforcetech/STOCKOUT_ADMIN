@@ -58,10 +58,17 @@ export function useSellersQuery(enabled = true) {
 function SellersContent() {
   const review = useSellerReview();
   const { act, allowed } = review;
-  const [state, setState] = useUrlState({ tab: "all", q: "", type: "" });
+  const [state, setState] = useUrlState({ tab: "all", q: "", type: "", open: "" });
   const [selection, setSelection] = React.useState<RowSelectionState>({});
   const query = useSellersQuery();
   const sellers = React.useMemo(() => query.data ?? [], [query.data]);
+  // ?open=<sellerId> (from a notification): open that seller's review once the list is in.
+  React.useEffect(() => {
+    if (!state.open || !query.data) return;
+    const s = query.data.find((x) => x.sellerId.toLowerCase() === String(state.open).toLowerCase());
+    if (s) review.openReview(s);
+    setState({ open: "" });
+  }, [state.open, query.data, review, setState]);
 
   const filtered = React.useMemo(() => {
     const q = state.q.trim().toLowerCase();

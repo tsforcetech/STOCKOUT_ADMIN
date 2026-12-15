@@ -55,9 +55,16 @@ const ID_LABEL: Record<string, string> = { EMIRATES_ID: "Emirates ID", PASSPORT:
 
 function BuyersContent() {
   const review = useBuyerReview();
-  const [state, setState] = useUrlState({ tab: "review", q: "" });
+  const [state, setState] = useUrlState({ tab: "review", q: "", open: "" });
   const query = useQuery({ queryKey: buyersKeys.all, queryFn: ({ signal }) => buyersService.list(signal) });
   const buyers = React.useMemo(() => query.data ?? [], [query.data]);
+  // ?open=<buyerId> (from a notification): open that buyer's review.
+  const { openReview } = review;
+  React.useEffect(() => {
+    if (!state.open) return;
+    openReview({ buyerId: String(state.open) });
+    setState({ open: "" });
+  }, [state.open, openReview, setState]);
 
   const filtered = React.useMemo(() => {
     const q = state.q.trim().toLowerCase();
