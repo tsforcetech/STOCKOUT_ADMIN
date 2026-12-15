@@ -99,11 +99,11 @@ const PAYMENT_WORDS: Record<string, string> = {
 };
 const payWord = (s: string | null | undefined) => (s ? PAYMENT_WORDS[s.toUpperCase()] ?? humanize(s) : "—");
 
-function useOrderAlerts(buyerNames: Map<string, string>) {
+function useOrderAlerts(buyerNames: Map<string, string>, ready: boolean) {
   const names = React.useRef(buyerNames);
   names.current = buyerNames;
   const toAlert = React.useCallback((o: AdminOrderListItemDto, previous: string | null): LiveAlert | null => {
-    const buyer = (o.buyerOrganizationId && names.current.get(o.buyerOrganizationId.toLowerCase())) || o.buyerDisplayName || o.buyerEmail || "Buyer";
+    const buyer = (o.buyerOrganizationId && names.current.get(o.buyerOrganizationId.toLowerCase())) || o.buyerDisplayName || o.buyerEmail || "A buyer";
     const sellers = o.sellers.map((s) => s.sellerLegalName || s.sellerTradingName).filter(Boolean).join(", ");
     const action = { label: "Open order", to: `/orders/${o.orderId}` };
     if (previous === null) {
@@ -142,7 +142,8 @@ function useOrderAlerts(buyerNames: Map<string, string>) {
   }, []);
   useListWatcher<AdminOrderListItemDto>({
     name: "orders",
-    enabled: true,
+    // Wait for the buyer list so alerts name the buyer company, not a placeholder.
+    enabled: ready,
     queryKey: ["admin-orders", "latest"],
     fetch: async (signal) => (await adminOrdersService.list({ page: 1, pageSize: 25 }, signal)).items ?? [],
     idOf: React.useCallback((o: AdminOrderListItemDto) => o.orderId, []),
@@ -288,7 +289,7 @@ function Watchers() {
   const buyerQuery = useQuery({ queryKey: ["buyers", "live-alerts"], queryFn: ({ signal }) => buyersService.list(signal), enabled: buyersOk, staleTime: 30_000, retry: false });
   const buyerNames = React.useMemo(() => new Map((buyerQuery.data ?? []).map((b) => [b.buyerId.toLowerCase(), companyName(b, "")])), [buyerQuery.data]);
   useInboxAlerts();
-  useOrderAlerts(buyerNames);
+  useOrderAlerts(buyerNames, !buyersOk || buyerQuery.isFetched);
   useBuyerAlerts(buyersOk);
   useSellerAlerts(can(P.SELLERS_VIEW));
   return null;

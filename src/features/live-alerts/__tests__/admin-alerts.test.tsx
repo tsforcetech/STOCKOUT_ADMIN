@@ -52,15 +52,24 @@ describe("admin live alerts", () => {
     state.sellers = [seller("VERIFIED")];
     renderWithApp(routes, "/");
     const popup = await screen.findByTestId("live-alert");
-    expect(within(popup).getByRole("heading", { name: "New order SO-10000020" })).toBeInTheDocument();
-    expect(within(popup).getAllByText("XYZ LLC").length).toBeGreaterThan(0);
-    expect(within(popup).getByText("AED 805.30")).toBeInTheDocument();
-    expect(await within(popup).findByText(/of 2/)).toBeInTheDocument();
-
+    expect(await within(popup).findByText("1 of 2")).toBeInTheDocument();
     const user = userEvent.setup();
-    await user.click(within(popup).getByRole("button", { name: "Later" }));
-    expect(await screen.findByRole("heading", { name: "Seller approved" })).toBeInTheDocument();
-    expect(screen.getByText(/MENA Quality Building Materials LLC is verified/)).toBeInTheDocument();
+    // Both alerts are queued; read each one whichever arrived first.
+    const seen: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const card = screen.getByTestId("live-alert");
+      const heading = within(card).getByRole("heading").textContent ?? "";
+      seen.push(heading);
+      if (heading === "New order SO-10000020") {
+        expect(within(card).getAllByText("XYZ LLC").length).toBeGreaterThan(0);
+        expect(within(card).getByText("AED 805.30")).toBeInTheDocument();
+      } else {
+        expect(heading).toBe("Seller approved");
+        expect(within(card).getByText(/MENA Quality Building Materials LLC is verified/)).toBeInTheDocument();
+      }
+      await user.click(within(card).getByRole("button", { name: "Later" }));
+    }
+    expect(seen.sort()).toEqual(["New order SO-10000020", "Seller approved"]);
   });
 
   it("pops a payment change on an existing order", async () => {
