@@ -22,6 +22,8 @@ import { fmtUtc } from "@/features/listings/shared";
 import { OrdersAccessNotice, PAYMENT_STATUS_FILTER, paymentLabel, paymentMethodLabel } from "./order-labels";
 import { RANGES, confirmBy, friendlyDate, orderFulfilment, orderPayment, ordersCsv, rangeBounds } from "./order-list-helpers";
 import { OrderQuickView } from "./order-quick-view";
+import { BuyerCompany, useBuyerNames } from "@/features/listings/shared";
+import { companyName } from "@/lib/company-name";
 
 /** Orders · Stuck payments · Escalations, shown on each order-monitoring page. */
 export function OrdersNav() {
@@ -45,7 +47,7 @@ export function OrdersNav() {
   );
 }
 
-const sellerName = (s: AdminOrderListItemDto["sellers"][number]) => s.sellerTradingName || s.sellerLegalName || s.sellerOrganizationId.slice(0, 8).toUpperCase();
+const sellerName = (s: AdminOrderListItemDto["sellers"][number]) => s.sellerLegalName || s.sellerTradingName || s.sellerOrganizationId.slice(0, 8).toUpperCase();
 
 const DEFAULTS = { page: 1, pageSize: 20, status: "", payment: "", q: "", range: "30d", from: "", to: "", seller: "" };
 const EXPORT_PAGE = 100;
@@ -53,6 +55,7 @@ const EXPORT_MAX_PAGES = 20;
 
 /** /orders: every marketplace order, the day's numbers and the ones that need an admin (BE-25). */
 export default function OrdersPage() {
+  const buyerNames = useBuyerNames();
   const [s, set] = useUrlState(DEFAULTS);
   const [preview, setPreview] = React.useState<AdminOrderListItemDto | null>(null);
   const [exporting, setExporting] = React.useState<string | null>(null);
@@ -75,7 +78,7 @@ export default function OrdersPage() {
         rows.push(...res.items);
         if (rows.length >= res.totalCount || res.items.length < EXPORT_PAGE) break;
       }
-      const blob = new Blob(["\uFEFF" + ordersCsv(rows)], { type: "text/csv;charset=utf-8" });
+      const blob = new Blob(["\uFEFF" + ordersCsv(rows, buyerNames)], { type: "text/csv;charset=utf-8" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `stockout-orders-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -106,7 +109,7 @@ export default function OrdersPage() {
         accessorKey: "buyerDisplayName",
         cell: ({ row }) => (
           <div className="min-w-0">
-            <p className="truncate">{row.original.buyerDisplayName || row.original.buyerEmail || <span className="font-mono text-xs">{row.original.buyerUserId.slice(0, 8).toUpperCase()}</span>}</p>
+            <p className="truncate"><BuyerCompany orgId={row.original.buyerOrganizationId} fallback={row.original.buyerDisplayName || row.original.buyerEmail || <span className="font-mono text-xs">{row.original.buyerUserId.slice(0, 8).toUpperCase()}</span>} /></p>
             {row.original.buyerAccountType && <p className="text-[11px] text-muted-foreground">{row.original.buyerAccountType === "BUSINESS" ? "Business" : "Individual"}</p>}
           </div>
         ),
@@ -264,10 +267,10 @@ export default function OrdersPage() {
               <NativeSelect className="h-[38px] w-full sm:w-56" value={s.seller} onChange={(e) => set({ seller: e.target.value }, { resetPage: true })} aria-label="Seller" disabled={!sellers.data}>
                 <option value="">{sellers.error ? "Sellers unavailable" : "All sellers"}</option>
                 {[...(sellers.data ?? [])]
-                  .sort((a, b) => (a.displayName || a.legalName || "").localeCompare(b.displayName || b.legalName || ""))
+                  .sort((a, b) => companyName(a).localeCompare(companyName(b)))
                   .map((x) => (
                     <option key={x.sellerId} value={x.sellerId}>
-                      {x.displayName || x.legalName || x.email}
+                      {companyName(x, x.email)}
                     </option>
                   ))}
               </NativeSelect>

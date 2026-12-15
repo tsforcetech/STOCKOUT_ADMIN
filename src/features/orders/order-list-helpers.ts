@@ -115,17 +115,17 @@ const cell = (v: unknown) => {
 };
 
 /** CSV of orders (one row per order) as shown in the list. */
-export function ordersCsv(rows: AdminOrderListItemDto[]): string {
+export function ordersCsv(rows: AdminOrderListItemDto[], buyerNames?: Map<string, string>): string {
   const head = ["Order", "Placed (UTC)", "Buyer", "Buyer email", "Account type", "Sellers", "Seller parts", "Total", "Currency", "Fulfilment", "Payment", "Captured", "Payment reference"];
   const lines = rows.map((o) => {
     const f = orderFulfilment(o.sellers);
     return [
       o.orderNumber,
       o.createdAtUtc,
-      o.buyerDisplayName ?? "",
+      (o.buyerOrganizationId && buyerNames?.get(o.buyerOrganizationId.toLowerCase())) || o.buyerDisplayName || "",
       o.buyerEmail ?? "",
       o.buyerAccountType ?? "",
-      o.sellers.map((s) => s.sellerTradingName || s.sellerLegalName || s.sellerOrganizationId).join("; "),
+      o.sellers.map((s) => s.sellerLegalName || s.sellerTradingName || s.sellerOrganizationId).join("; "),
       o.sellers.map((s) => `${s.subOrderNumber}: ${sellerStep(s).label}`).join("; "),
       o.totalPayableAmount.toFixed(2),
       o.currency,

@@ -18,6 +18,7 @@ import type { AdminDeliveryListItemDto, AdminDeliveryListQuery } from "@/api/typ
 import { adminDeliveryKeys, adminDeliveryService } from "@/services/admin-delivery.service";
 import { formatUtcDateTime } from "@/features/team/utc";
 import { StatusPill, deliveryError, methodLabel, providerLabel } from "./shared";
+import { SellerCompany } from "@/features/listings/shared";
 
 const FULFILMENT_STATUSES = ["NOT_STARTED", "PREPARING", "READY_FOR_COLLECTION", "IN_TRANSIT", "DELIVERED", "COLLECTED"];
 const VIEWS = [
@@ -76,7 +77,7 @@ export default function DeliveriesPage() {
       {
         id: "order",
         header: "Shipment",
-        cell: ({ row }) => <EntityCell icon={<TruckIcon />} title={<span className="font-mono">{row.original.subOrderNumber}</span>} subtitle={row.original.sellerTradingName ?? "Seller"} />,
+        cell: ({ row }) => <EntityCell icon={<TruckIcon />} title={<span className="font-mono">{row.original.subOrderNumber}</span>} subtitle={<SellerCompany orgId={row.original.sellerOrganizationId} fallback={row.original.sellerTradingName ?? "Seller"} />} />,
       },
       { id: "method", header: "Method", cell: ({ row }) => <span className="text-xs">{methodLabel(row.original.fulfillmentMethod)}</span> },
       { id: "status", header: "Fulfilment", cell: ({ row }) => <StatusPill value={row.original.fulfillmentStatus} /> },

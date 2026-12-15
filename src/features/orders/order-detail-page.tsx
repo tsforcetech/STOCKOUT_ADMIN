@@ -23,6 +23,7 @@ import { Notice, PanelTitle, fmtUtc } from "@/features/listings/shared";
 import { env } from "@/config/env";
 import { DeliveryProof, DeliveryUpdate } from "./delivery-panel";
 import { ADMIN_ORDER_MESSAGES, OrderStatusBadge, PaymentBadge, SubStatusBadge, canCancelOrder, effectiveOrderStatus, isNonCardMethod, showFulfilmentBadge } from "./order-labels";
+import { BuyerCompany } from "@/features/listings/shared";
 
 export const adminMessage = (e: unknown) => (isApiError(e) && e.code && ADMIN_ORDER_MESSAGES[e.code]) || (isApiError(e) ? e.message : "Something went wrong.");
 
@@ -39,7 +40,7 @@ function SellerPart({ so, currency, orderId }: { so: AdminSubOrderDto; currency:
     <div className="rounded-lg border border-border">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border bg-surface-muted px-4 py-3">
         <div className="min-w-0">
-          <p className="font-medium text-foreground">{so.sellerTradingName || so.sellerLegalName || "Seller"}</p>
+          <p className="font-medium text-foreground">{so.sellerLegalName || so.sellerTradingName || "Seller"}</p>
           <p className="font-mono text-xs text-muted-foreground">{so.subOrderNumber}</p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -486,7 +487,7 @@ export default function OrderDetailPage() {
             <DetailList
               columns={1}
               items={[
-                { label: "Name", value: d.buyer?.displayName || "—" },
+                { label: "Company", value: <BuyerCompany orgId={d.buyer?.buyerOrganizationId ?? o.buyerOrganizationId} fallback={d.buyer?.displayName || "—"} /> },
                 { label: "Email", value: d.buyer?.email || "—" },
                 { label: "Account", value: d.buyer?.buyerAccountType ? humanize(d.buyer.buyerAccountType) : "—" },
                 { label: "User ID", value: <span className="font-mono text-xs">{o.buyerUserId}</span> },

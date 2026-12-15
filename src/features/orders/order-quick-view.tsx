@@ -10,6 +10,7 @@ import type { AdminOrderListItemDto } from "@/api/types/admin-orders";
 import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
 import { ItemThumb, adminMessage } from "./order-detail-page";
 import { confirmBy, friendlyDate, orderFulfilment, orderPayment, sellerStep } from "./order-list-helpers";
+import { BuyerCompany } from "@/features/listings/shared";
 
 /**
  * Side panel opened from an order row: buyer, each seller's part with items and step, totals and payment, without
@@ -65,7 +66,7 @@ export function OrderQuickView({ order, onClose }: { order: AdminOrderListItemDt
               <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5 text-sm">
                 <section aria-label="Buyer">
                   <p className="text-xs font-medium text-muted-foreground">Buyer</p>
-                  <p className="mt-1 font-medium text-foreground">{order.buyerDisplayName || order.buyerEmail || order.buyerUserId.slice(0, 8).toUpperCase()}</p>
+                  <p className="mt-1 font-medium text-foreground"><BuyerCompany orgId={order.buyerOrganizationId} fallback={order.buyerDisplayName || order.buyerEmail || order.buyerUserId.slice(0, 8).toUpperCase()} /></p>
                   <p className="text-muted-foreground">
                     {[order.buyerEmail, order.buyerAccountType === "BUSINESS" ? "Business" : order.buyerAccountType ? "Individual" : null].filter(Boolean).join(" · ")}
                   </p>
@@ -90,7 +91,7 @@ export function OrderQuickView({ order, onClose }: { order: AdminOrderListItemDt
                           <div key={so.subOrderId} className="rounded-xl border border-border">
                             <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">
                               <div className="min-w-0">
-                                <p className="truncate font-medium text-foreground">{so.sellerTradingName || so.sellerLegalName || so.sellerOrganizationId.slice(0, 8).toUpperCase()}</p>
+                                <p className="truncate font-medium text-foreground">{so.sellerLegalName || so.sellerTradingName || so.sellerOrganizationId.slice(0, 8).toUpperCase()}</p>
                                 <p className="font-mono text-xs text-muted-foreground">{so.subOrderNumber}</p>
                               </div>
                               <Badge tone={step.tone} dot>

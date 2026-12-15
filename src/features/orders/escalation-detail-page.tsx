@@ -118,7 +118,7 @@ export default function EscalationDetailPage() {
       <PageHeader
         eyebrow="Order escalation"
         title={`Sub-order ${e.subOrderNumber}`}
-        description={`Order ${e.orderNumber} · ${e.sellerName ?? "Seller"}`}
+        description={`Order ${e.orderNumber} · ${so.sellerLegalName || so.sellerTradingName || e.sellerName || "Seller"}`}
         actions={
           <div className="flex items-center gap-2">
             <StatusBadge value={pending ? "PENDING" : e.resolutionStatus === "RESOLVED_ADMIN_CANCELLED" ? "REJECTED" : "APPROVED"} label={resolutionLabel(e.resolutionStatus)} />
@@ -146,7 +146,7 @@ export default function EscalationDetailPage() {
             <PanelTitle title="Seller sub-order" />
             <DetailList
               items={[
-                { label: "Seller", value: so.sellerTradingName || so.sellerLegalName || e.sellerName || "—" },
+                { label: "Seller", value: so.sellerLegalName || so.sellerTradingName || e.sellerName || "—" },
                 { label: "Status", value: `${so.status} · ${so.fulfillmentStatus}` },
                 { label: "Material subtotal", value: formatMoney(so.materialSubtotal, cur) },
                 { label: "VAT", value: formatMoney(so.applicableMaterialVat, cur) },

@@ -17,6 +17,7 @@ import type { SellerSubOrderEscalationDto } from "@/api/types/order-escalations"
 import { escalationKeys, orderEscalationsService } from "@/services/order-escalations.service";
 import { fmtUtc } from "@/features/listings/shared";
 import { OrdersNav } from "./orders-page";
+import { SellerCompany } from "@/features/listings/shared";
 
 export const RESOLUTION_LABEL: Record<string, string> = {
   PENDING: "Awaiting admin",
@@ -57,7 +58,7 @@ export default function EscalationsPage() {
           </div>
         ),
       },
-      { header: "Seller", accessorKey: "sellerName", cell: ({ row }) => row.original.sellerName ?? row.original.sellerOrganizationId.slice(0, 8).toUpperCase() },
+      { header: "Seller", accessorKey: "sellerName", cell: ({ row }) => <SellerCompany orgId={row.original.sellerOrganizationId} fallback={row.original.sellerName ?? row.original.sellerOrganizationId.slice(0, 8).toUpperCase()} /> },
       { header: "Total", accessorKey: "subOrderTotal", cell: ({ row }) => formatNumber(row.original.subOrderTotal) },
       { header: "Escalated", accessorKey: "escalatedAtUtc", cell: ({ row }) => fmtUtc(row.original.escalatedAtUtc) },
       {

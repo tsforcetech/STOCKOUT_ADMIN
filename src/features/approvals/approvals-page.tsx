@@ -22,6 +22,7 @@ import { canReviewKyc as kycPending, useSellerReview } from "@/features/sellers/
 import { useModerationQueueQuery } from "@/features/listings/queries";
 import { useInspectionQueueQuery } from "@/features/inspections/queries";
 import { PersonText, ageSince, fmtUtc, shortId, useSellerNames, useUserNames } from "@/features/listings/shared";
+import { companyName } from "@/lib/company-name";
 
 const PREVIEW_SIZE = 10;
 
@@ -99,7 +100,7 @@ function SellersTab({ enabled }: { enabled: boolean }) {
   );
   const columns = React.useMemo<ColumnDef<MarketplaceSellerDto, unknown>[]>(
     () => [
-      { id: "name", header: "Organisation", cell: ({ row }) => <EntityCell icon={<StorefrontIcon />} title={row.original.displayName || "Unnamed seller"} subtitle={shortId(row.original.sellerId)} /> },
+      { id: "name", header: "Organisation", cell: ({ row }) => <EntityCell icon={<StorefrontIcon />} title={companyName(row.original, "Unnamed seller")} subtitle={shortId(row.original.sellerId)} /> },
       { id: "type", header: "Type", cell: ({ row }) => humanize(row.original.organizationType) },
       { id: "onboarding", header: "Onboarding", cell: ({ row }) => <StatusBadge value={row.original.onboardingStatus} /> },
       { id: "submitted", header: "Submitted", cell: ({ row }) => fmtUtc(row.original.submittedAtUtc) },

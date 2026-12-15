@@ -19,6 +19,7 @@ import { canReviewKyc as canReview, sellersKeys, useSellerReview } from "./selle
 import { PERMISSIONS as P, type MarketplaceSellerDto } from "@/api/types/user-organization";
 import { formatDateTime, formatNumber, humanize } from "@/lib/utils/format";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
+import { companyName, otherCompanyName } from "@/lib/company-name";
 
 const TABS = [
   { value: "all", label: "All" },
@@ -68,7 +69,7 @@ function SellersContent() {
       (s) =>
         matchesTab(s, state.tab as TabValue) &&
         (!state.type || s.organizationType === state.type) &&
-        (!q || (s.displayName ?? "").toLowerCase().includes(q) || s.sellerId.toLowerCase().includes(q)),
+        (!q || companyName(s).toLowerCase().includes(q) || (s.displayName ?? "").toLowerCase().includes(q) || s.sellerId.toLowerCase().includes(q)),
     );
   }, [sellers, state.tab, state.type, state.q]);
 
@@ -79,7 +80,8 @@ function SellersContent() {
       `sellers-${new Date().toISOString().slice(0, 10)}.csv`,
       toCsv(rows, [
         { header: "Seller ID", value: (s) => s.sellerId },
-        { header: "Name", value: (s) => s.displayName },
+        { header: "Company", value: (s) => companyName(s) },
+        { header: "Trading name", value: (s) => s.displayName },
         { header: "Type", value: (s) => s.organizationType },
         { header: "Status", value: (s) => s.status },
         { header: "Verification", value: (s) => s.verificationStatus },
@@ -94,8 +96,8 @@ function SellersContent() {
       {
         id: "name",
         header: "Organisation",
-        accessorFn: (s) => s.displayName ?? "",
-        cell: ({ row }) => <EntityCell icon={<StorefrontIcon />} title={row.original.displayName || "Unnamed seller"} subtitle={row.original.sellerId.slice(0, 8).toUpperCase()} />,
+        accessorFn: (s) => companyName(s),
+        cell: ({ row }) => <EntityCell icon={<StorefrontIcon />} title={companyName(row.original, "Unnamed seller")} subtitle={[otherCompanyName(row.original), row.original.sellerId.slice(0, 8).toUpperCase()].filter(Boolean).join(" · ")} />,
       },
       { id: "type", header: "Type", accessorFn: (s) => s.organizationType, cell: ({ getValue }) => humanize(getValue() as string) },
       { id: "verification", header: "KYC", accessorFn: (s) => s.verificationStatus, cell: ({ getValue }) => <StatusBadge value={getValue() as string} /> },

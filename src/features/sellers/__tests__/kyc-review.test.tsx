@@ -104,7 +104,7 @@ describe("Seller KYC review (PA-1B.1)", () => {
     ]);
     const user = userEvent.setup();
     renderWithApp(routes, "/sellers");
-    await user.click(await screen.findByText("Gulf Surplus"));
+    await user.click(await screen.findByText("Gulf Surplus FZE"));
     const panel = await screen.findByRole("dialog");
 
     expect(await within(panel).findByText("FZ-88392")).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe("Seller KYC review (PA-1B.1)", () => {
     ]);
     const user = userEvent.setup();
     renderWithApp(routes, "/sellers");
-    await user.click(await screen.findByText("Gulf Surplus"));
+    await user.click(await screen.findByText("Gulf Surplus FZE"));
     const panel = await screen.findByRole("dialog");
     await user.click(await within(panel).findByRole("button", { name: "Review" }));
     const review = await screen.findByRole("dialog", { name: "Review document" });

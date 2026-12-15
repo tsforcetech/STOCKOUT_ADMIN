@@ -15,6 +15,7 @@ import type { AdminSellerDocumentResponse, MarketplaceSellerDto } from "@/api/ty
 import { ApiErrorNotice } from "@/features/listings/shared";
 import { categoryOf, licenceProblem } from "./kyc";
 import { kycErrorMessage } from "./kyc-messages";
+import { companyName, otherCompanyName } from "@/lib/company-name";
 
 export const REINSTATE_REASON_MAX = 1000;
 const REASON_MIN = 10;
@@ -99,7 +100,7 @@ export function ReinstateDialog({ seller, open, onClose, onDone }: { seller: Mar
     },
     onSuccess: (dto) => {
       void qc.invalidateQueries({ queryKey: ["sellers"] });
-      toast.success(`${dto.displayName ?? "Seller"} reinstated (${dto.status}). Their eligible published listings return to buyer search shortly; this can take a few minutes.`);
+      toast.success(`${companyName(dto, "Seller")} reinstated (${dto.status}). Their eligible published listings return to buyer search shortly; this can take a few minutes.`);
       setReason("");
       setTouched(false);
       onDone(dto);
@@ -128,7 +129,7 @@ export function ReinstateDialog({ seller, open, onClose, onDone }: { seller: Mar
       <DialogContent
         size="lg"
         title="Reinstate seller?"
-        description={s ? `${s.displayName || "Unnamed seller"}${s.legalName && s.legalName !== s.displayName ? ` · ${s.legalName}` : ""}` : undefined}
+        description={s ? [companyName(s, "Unnamed seller"), otherCompanyName(s)].filter(Boolean).join(" · ") : undefined}
         footer={
           <>
             <Button variant="secondary" onClick={onClose} disabled={busy}>

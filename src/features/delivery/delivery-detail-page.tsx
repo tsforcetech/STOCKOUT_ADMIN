@@ -480,7 +480,7 @@ export default function DeliveryDetailPage() {
       </SectionCard>
     );
   const d = q.data;
-  const seller = d.sellerTradingName || d.sellerLegalName || d.sellerOrganizationId;
+  const seller = d.sellerLegalName || d.sellerTradingName || d.sellerOrganizationId;
 
   return (
     <>

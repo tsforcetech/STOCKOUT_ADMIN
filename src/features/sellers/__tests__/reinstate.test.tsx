@@ -54,7 +54,7 @@ describe("A5-R1 seller reinstatement", () => {
     localStorage.setItem("stockout.admin.rt", "rt-1");
     api(["sellers.view", "sellers.suspend"], () => ({ body: {} }));
     renderWithApp(routes, "/sellers");
-    expect(await screen.findByText("Disposable UAT")).toBeInTheDocument();
+    expect(await screen.findByText("Disposable UAT FZE")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reinstate seller" })).not.toBeInTheDocument();
   });
 

@@ -45,6 +45,7 @@ import {
 } from "@/features/orders/order-list-helpers";
 import { financialKeys, financialService } from "@/services/financial.service";
 import { Notice, PanelTitle, fmtUtc, isGuid } from "@/features/listings/shared";
+import { BuyerCompany } from "@/features/listings/shared";
 
 const MESSAGES: Record<string, string> = {
   ORDER_NOT_FOUND: "No order with that ID.",
@@ -514,16 +515,17 @@ export function BuyerCell({
 }: {
   o: Pick<
     AdminOrderListItemDto,
-    "buyerDisplayName" | "buyerEmail" | "buyerUserId" | "buyerAccountType"
+    "buyerDisplayName" | "buyerEmail" | "buyerUserId" | "buyerAccountType" | "buyerOrganizationId"
   >;
 }) {
   const name = o.buyerDisplayName || o.buyerEmail;
   return (
     <div className="min-w-0">
       <p className="truncate">
-        {name || (
-          <span className="text-muted-foreground">Name unavailable</span>
-        )}
+        <BuyerCompany
+          orgId={o.buyerOrganizationId}
+          fallback={name || <span className="text-muted-foreground">Name unavailable</span>}
+        />
       </p>
       <p className="text-[11px] text-muted-foreground">
         {o.buyerAccountType === "BUSINESS"
@@ -645,7 +647,7 @@ export default function PaymentsPage() {
           const x = row.original.sellers;
           return x.length ? (
             <span>
-              {x[0].sellerTradingName || x[0].sellerLegalName || "Seller"}
+              {x[0].sellerLegalName || x[0].sellerTradingName || "Seller"}
               {x.length > 1 && (
                 <span className="text-muted-foreground"> +{x.length - 1}</span>
               )}

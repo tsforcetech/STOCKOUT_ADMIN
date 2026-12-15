@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils/cn";
 import { sellersService } from "@/services/sellers.service";
 import { catalogService } from "@/services/catalog.service";
 import { platformService } from "@/services/platform.service";
+import { companyName } from "@/lib/company-name";
 
 /**
  * Filters that let admins pick a seller, category or inspector by name instead of pasting an ID. Each keeps the same
@@ -31,9 +32,7 @@ export function SellerFilter({
     retry: false,
   });
   const sellers = [...(q.data ?? [])].sort((a, b) =>
-    (a.displayName || a.legalName || a.email).localeCompare(
-      b.displayName || b.legalName || b.email,
-    ),
+    companyName(a, a.email).localeCompare(companyName(b, b.email)),
   );
   return (
     <NativeSelect
@@ -57,7 +56,7 @@ export function SellerFilter({
       )}
       {sellers.map((s) => (
         <option key={s.sellerId} value={s.sellerId}>
-          {s.displayName || s.legalName || s.email}
+          {companyName(s, s.email)}
         </option>
       ))}
     </NativeSelect>

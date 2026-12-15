@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils/cn";
 import { formatDate, formatDateTime } from "@/lib/utils/format";
 import { platformService } from "@/services/platform.service";
 import { useSellersQuery } from "@/features/sellers/sellers-page";
+import { buyersService } from "@/services/buyers.service";
+import { companyName } from "@/lib/company-name";
 import { PERMISSIONS as P } from "@/api/types/user-organization";
 
 /* ------------------------------------------------------------------------------------------------
@@ -168,7 +170,21 @@ export function GuidFilterInput({ value, onChange, label, placeholder, className
 export function useSellerNames(): Map<string, string> {
   const { can } = useAccess();
   const query = useSellersQuery(can(P.SELLERS_VIEW));
-  return React.useMemo(() => new Map((query.data ?? []).map((s) => [s.sellerId.toLowerCase(), s.displayName || "Unnamed seller"])), [query.data]);
+  return React.useMemo(() => new Map((query.data ?? []).map((s) => [s.sellerId.toLowerCase(), companyName(s, "Unnamed seller")])), [query.data]);
+}
+
+/** Buyer organisation id → company name (same list and cache as the Buyers page). */
+export function useBuyerNames(): Map<string, string> {
+  const { can } = useAccess();
+  const query = useQuery({ queryKey: ["buyers"], queryFn: ({ signal }) => buyersService.list(signal), enabled: can(P.BUYERS_VIEW), staleTime: 5 * 60_000 });
+  return React.useMemo(() => new Map((query.data ?? []).map((b) => [b.buyerId.toLowerCase(), companyName(b, "Unnamed buyer")])), [query.data]);
+}
+
+/** Any organisation id (buyer or seller) → company name. */
+export function useCompanyNames(): Map<string, string> {
+  const sellers = useSellerNames();
+  const buyers = useBuyerNames();
+  return React.useMemo(() => new Map([...sellers, ...buyers]), [sellers, buyers]);
 }
 
 export const platformUsersKey = ["platform", "users"] as const;
@@ -296,4 +312,18 @@ export function FileLink({ fileId, presignedUrl, label = "Open" }: { fileId: str
       {state.status === "error" && <span className="text-xs text-danger-soft-foreground">{state.message}</span>}
     </span>
   );
+}
+
+/** A buyer's company name from their organisation id; `fallback` while unknown (or when the viewer can't read buyers). */
+export function BuyerCompany({ orgId, fallback }: { orgId?: string | null; fallback: React.ReactNode }) {
+  const names = useBuyerNames();
+  const name = orgId ? names.get(orgId.toLowerCase()) : undefined;
+  return <>{name ?? fallback}</>;
+}
+
+/** A seller's company name from their organisation id; `fallback` while unknown. */
+export function SellerCompany({ orgId, fallback }: { orgId?: string | null; fallback: React.ReactNode }) {
+  const names = useSellerNames();
+  const name = orgId ? names.get(orgId.toLowerCase()) : undefined;
+  return <>{name ?? fallback}</>;
 }

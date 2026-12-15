@@ -18,7 +18,7 @@ describe("entity pickers", () => {
     const select = container.querySelector("select") as HTMLSelectElement;
     await waitFor(() => expect(select.querySelectorAll("option").length).toBe(3));
     const opts = [...select.querySelectorAll("option")].map((o) => [o.value, o.textContent]);
-    expect(opts[1]).toEqual(["22222222-2222-4222-8222-222222222222", "Alpha"]);
+    expect(opts[1]).toEqual(["22222222-2222-4222-8222-222222222222", "Alpha Trading"]);
     expect(opts[2]).toEqual(["11111111-1111-4111-8111-111111111111", "Zeta LLC"]);
   });
 

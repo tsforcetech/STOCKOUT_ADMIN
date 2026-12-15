@@ -32,6 +32,7 @@ import { nonCardPaymentKeys, nonCardPaymentsService } from "@/services/non-card-
 import { useSellersQuery } from "@/features/sellers/sellers-page";
 import { PERMISSIONS as P } from "@/api/types/user-organization";
 import type { InspectionStatus } from "@/api/types/catalog-moderation";
+import { companyName } from "@/lib/company-name";
 
 const INSPECTION_STATUSES: InspectionStatus[] = ["PENDING", "ASSIGNED", "IN_PROGRESS", "COMPLETED", "CANCELLED"];
 
@@ -126,7 +127,7 @@ export default function DashboardPage() {
       rows.push({ id: `l-${item.listingVersionId}`, title: item.title, code: `${item.categoryName} · v${item.versionNumber}`, type: "LISTING", since: item.submittedAtUtc, to: `/listings/${item.listingId}/versions/${item.listingVersionId}` });
     }
     for (const s of pendingKyc) {
-      rows.push({ id: `s-${s.sellerId}`, title: s.displayName ?? "Unnamed seller", code: humanize(s.organizationType), type: "SELLER KYC", since: s.submittedAtUtc, to: "/sellers?tab=pending" });
+      rows.push({ id: `s-${s.sellerId}`, title: companyName(s, "Unnamed seller"), code: humanize(s.organizationType), type: "SELLER KYC", since: s.submittedAtUtc, to: "/sellers?tab=pending" });
     }
     for (const o of proofs.data?.items ?? []) {
       rows.push({

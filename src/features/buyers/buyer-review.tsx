@@ -16,6 +16,7 @@ import { buyersService } from "@/services/buyers.service";
 import { BUYER_ID_DOCUMENT_TYPES, PERMISSIONS as P, type AdminBuyerDocumentResponse, type AdminBuyerListItemDto, type AdminBuyerProfileDto } from "@/api/types/user-organization";
 import { formatDate, formatDateTime, humanize } from "@/lib/utils/format";
 import { ApiErrorNotice, SignedFileLink, ageSince } from "@/features/listings/shared";
+import { companyName, type CompanyNameParts } from "@/lib/company-name";
 
 export const buyersKeys = {
   all: ["buyers"] as const,
@@ -50,8 +51,8 @@ export function SlaBadge({ b }: { b: { reviewSlaStatus?: string | null; isOverdu
   );
 }
 
-/** Company name first (trading, then legal name); the person's name only for buyers without a company. */
-export const buyerName = (b: { fullName?: string | null; legalName?: string | null; tradingName?: string | null }) => b.tradingName?.trim() || b.legalName?.trim() || b.fullName?.trim() || "Unnamed buyer";
+/** Company name first (legal, then trading name); the person's name only for buyers without a company. */
+export const buyerName = (b: CompanyNameParts) => companyName(b, "Unnamed buyer");
 
 /** PR_BUYER_ADMIN_VERIFY / _REJECT: allowed while SUBMITTED or UNDER_REVIEW, or whenever re-verification is required (migration 039). */
 export const canDecideBuyer = (b: BuyerLike) => b.orgStatus !== "SUSPENDED" && (b.verificationStatus === "SUBMITTED" || b.verificationStatus === "UNDER_REVIEW" || b.requiresReverification);

@@ -20,6 +20,7 @@ import { kycErrorMessage } from "./kyc-messages";
 import { GENERIC_VAT_TYPE, categoryOf, kycChecklist, licenceProblem, signatoryParts } from "./kyc";
 import { toast } from "sonner";
 import { ApiErrorNotice, SignedFileLink, ageSince } from "@/features/listings/shared";
+import { companyName } from "@/lib/company-name";
 
 /** verify/reject are allowed only while PENDING and SUBMITTED/UNDER_REVIEW (backend state machine). */
 export const canReviewKyc = (s: MarketplaceSellerDto) => s.verificationStatus === "PENDING" && (s.onboardingStatus === "SUBMITTED" || s.onboardingStatus === "UNDER_REVIEW");
@@ -45,7 +46,7 @@ export function useSellerReview() {
         ? Promise.reject(new Error("Reinstatement uses its own dialog."))
         : a.kind === "SUSPEND" ? sellersService.suspend(a.seller.sellerId, a.seller.rowVersion, a.reason) : sellersService.review(a.seller.sellerId, a.kind, a.seller.rowVersion, a.reason),
     invalidate: [sellersKeys.all],
-    successMessage: (_d, a) => `${a.seller.displayName ?? "Seller"} ${a.kind === "APPROVE" ? "verified" : a.kind === "REJECT" ? "rejected" : "suspended"}.`,
+    successMessage: (_d, a) => `${companyName(a.seller, "Seller")} ${a.kind === "APPROVE" ? "verified" : a.kind === "REJECT" ? "rejected" : "suspended"}.`,
     onSuccess: () => {
       setPending(null);
       setViewing(null);
@@ -62,14 +63,14 @@ export function useSellerReview() {
 
   const act = React.useCallback((kind: SellerActionKind, seller: MarketplaceSellerDto) => setPending({ kind, seller }), []);
 
-  const name = pending?.seller.displayName || "This seller";
+  const name = pending ? companyName(pending.seller, "This seller") : "This seller";
   const element = (
     <>
       <Dialog open={viewing !== null} onOpenChange={(o) => !o && setViewing(null)}>
         {viewing && (
           <DialogContent
             size="lg"
-            title={viewing.displayName || "Unnamed seller"}
+            title={companyName(viewing, "Unnamed seller")}
             description={`${humanize(viewing.organizationType)} seller · KYC review`}
             footer={
               <>
