@@ -7,6 +7,7 @@ import { Logo } from "@/components/common/logo";
 import { cn } from "@/lib/utils/cn";
 import { SidebarNav, SidebarUser } from "./sidebar";
 import { Breadcrumbs, TopBar } from "./header";
+import { AdminLiveAlerts } from "@/features/live-alerts/admin-alerts";
 
 const COLLAPSE_KEY = "stockout.admin.sidebar.collapsed";
 
@@ -39,6 +40,7 @@ export function AppLayout() {
     });
 
   return (
+    <AdminLiveAlerts>
     <div className="flex min-h-dvh flex-col bg-surface">
       <a
         href="#main"
@@ -100,5 +102,6 @@ export function AppLayout() {
         </main>
       </div>
     </div>
+    </AdminLiveAlerts>
   );
 }
