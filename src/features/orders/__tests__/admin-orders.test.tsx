@@ -68,6 +68,52 @@ describe("BE-25 admin order monitoring", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/orders/${ORD}`));
   });
 
+  it("BE-3: filters by delivery mode on the server and shows each order's and seller part's mode", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/summary`, respond: () => ({ body: summary }) },
+      { method: "GET", path: BASE, respond: () => ({ body: page([row({ deliveryMode: "MIXED", deliveryModeLabel: "Mixed Delivery Modes" })]) }) },
+      {
+        method: "GET",
+        path: `${BASE}/${ORD}`,
+        respond: () => {
+          const d = detail({ status: "IN_FULFILLMENT" });
+          d.order.subOrders = [{ ...d.order.subOrders[0], status: "IN_FULFILLMENT", fulfillmentStatus: "IN_TRANSIT", fulfillmentMethod: "STOCKOUT_DELIVERY", deliveryMode: "SELLER_DELIVERY", deliveryModeLabel: "Seller-Managed Delivery", carrierName: "Own truck", trackingNumber: "DXB-42", dispatchedAtUtc: "2026-12-16T08:00:00Z" } as never];
+          return { body: d };
+        },
+      },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "GET", path: /\/evidence$/, respond: () => ({ body: [] }) },
+    ]);
+    renderWithApp(routes, "/orders?mode=SELLER_DELIVERY");
+    expect(within(await screen.findByRole("table")).getByTestId("order-delivery-mode")).toHaveTextContent("Mixed Delivery Modes");
+    expect(calls.find((c) => c.url.pathname === BASE)!.url.searchParams.get("deliveryMode")).toBe("SELLER_DELIVERY");
+    vi.unstubAllGlobals();
+  });
+
+  it("BE-3: seller-managed delivery has no StockOut freight buttons; the seller's dispatch details are shown", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      {
+        method: "GET",
+        path: `${BASE}/${ORD}`,
+        respond: () => {
+          const d = detail({ status: "IN_FULFILLMENT" });
+          d.order.subOrders = [{ ...d.order.subOrders[0], status: "IN_FULFILLMENT", fulfillmentStatus: "IN_TRANSIT", fulfillmentMethod: "STOCKOUT_DELIVERY", deliveryMode: "SELLER_DELIVERY", deliveryModeLabel: "Seller-Managed Delivery", carrierName: "Own truck", trackingNumber: "DXB-42", dispatchedAtUtc: "2026-12-16T08:00:00Z" } as never];
+          return { body: d };
+        },
+      },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "GET", path: /\/evidence$/, respond: () => ({ body: [] }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    expect(await screen.findByTestId("seller-dispatch")).toHaveTextContent(/Own truck · Tracking DXB-42/);
+    expect(screen.getByText(/Seller-Managed Delivery/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark delivered" })).not.toBeInTheDocument();
+  });
+
   it("cancels an order only with a reason, the order rowVersion and one idempotency key; no automatic retry", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     let posts = 0;

@@ -141,3 +141,16 @@ export function OrdersAccessNotice({ error }: { error: unknown }) {
     </Notice>
   );
 }
+
+/** BE-3 delivery modes, labelled as the server labels them (FulfillmentDeliveryMode.GetLabel). */
+export const DELIVERY_MODES = [
+  { value: "PLATFORM_ARRANGED_DELIVERY", label: "Platform-Arranged Delivery" },
+  { value: "SELLER_DELIVERY", label: "Seller-Managed Delivery" },
+  { value: "SELF_COLLECTION", label: "Self Collection" },
+] as const;
+const MODE_LABEL: Record<string, string> = { ...Object.fromEntries(DELIVERY_MODES.map((m) => [m.value, m.label])), MIXED: "Mixed Delivery Modes", BUYER_PICKUP: "Self Collection", STOCKOUT_DELIVERY: "Platform-Arranged Delivery" };
+export function deliveryModeLabel(mode: string | null | undefined, label?: string | null): string | null {
+  if (label) return label;
+  if (!mode) return null;
+  return MODE_LABEL[mode.trim().toUpperCase()] ?? mode;
+}

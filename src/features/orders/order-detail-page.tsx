@@ -22,7 +22,7 @@ import { nonCardPaymentKeys, nonCardPaymentsService } from "@/services/non-card-
 import { Notice, PanelTitle, fmtUtc } from "@/features/listings/shared";
 import { env } from "@/config/env";
 import { DeliveryProof, DeliveryUpdate } from "./delivery-panel";
-import { ADMIN_ORDER_MESSAGES, OrderStatusBadge, PaymentBadge, SubStatusBadge, canCancelOrder, effectiveOrderStatus, isNonCardMethod, showFulfilmentBadge } from "./order-labels";
+import { ADMIN_ORDER_MESSAGES, OrderStatusBadge, PaymentBadge, SubStatusBadge, canCancelOrder, deliveryModeLabel, effectiveOrderStatus, isNonCardMethod, showFulfilmentBadge } from "./order-labels";
 import { BuyerCompany } from "@/features/listings/shared";
 
 export const adminMessage = (e: unknown) => (isApiError(e) && e.code && ADMIN_ORDER_MESSAGES[e.code]) || (isApiError(e) ? e.message : "Something went wrong.");
@@ -66,11 +66,16 @@ function SellerPart({ so, currency, orderId }: { so: AdminSubOrderDto; currency:
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm">
         <span className="text-muted-foreground">
           {so.sellerConfirmedAtUtc ? `Confirmed ${fmtUtc(so.sellerConfirmedAtUtc)}` : so.sellerRejectedAtUtc ? `Rejected ${fmtUtc(so.sellerRejectedAtUtc)}` : so.confirmationDeadlineUtc ? `Confirm by ${fmtUtc(so.confirmationDeadlineUtc)}` : ""}
-          {so.fulfillmentMethod ? ` · ${humanize(so.fulfillmentMethod)}` : ""}
+          {deliveryModeLabel(so.deliveryMode, so.deliveryModeLabel) ? ` · ${deliveryModeLabel(so.deliveryMode, so.deliveryModeLabel)}` : so.fulfillmentMethod ? ` · ${humanize(so.fulfillmentMethod)}` : ""}
         </span>
         {timeLeft(so)}
         <span className="font-medium">Seller total {formatMoney(so.subOrderTotal, currency)}</span>
       </div>
+      {(so.dispatchedAtUtc || so.carrierName || so.trackingNumber) && (
+        <p className="border-t border-border px-4 py-2 text-xs text-muted-foreground" data-testid="seller-dispatch">
+          {[so.dispatchedAtUtc ? `Seller dispatched ${fmtUtc(so.dispatchedAtUtc)}` : "Seller dispatched", so.carrierName, so.trackingNumber ? `Tracking ${so.trackingNumber}` : null].filter(Boolean).join(" · ")}
+        </p>
+      )}
       {so.sellerRejectionReason && <p className="border-t border-border px-4 py-2 text-sm text-danger">Reason: {so.sellerRejectionReason}</p>}
       {so.status === "PENDING_CONFIRMATION" && <ActForSeller so={so} />}
       <DeliveryUpdate orderId={orderId} so={so} />

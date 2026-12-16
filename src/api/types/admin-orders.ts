@@ -34,6 +34,9 @@ export interface AdminOrderSellerDto {
   status: string;
   fulfillmentStatus: string;
   fulfillmentMethod: string | null;
+  /** BE-3: this seller's delivery mode and the server's label. */
+  deliveryMode?: string | null;
+  deliveryModeLabel?: string | null;
   confirmationDeadlineUtc: string | null;
   isEscalated: boolean;
   isOverdue: boolean;
@@ -48,6 +51,9 @@ export interface AdminOrderListItemDto {
   buyerEmail: string | null;
   buyerAccountType: string | null;
   sellers: AdminOrderSellerDto[];
+  /** BE-3: one mode for the order, or "MIXED" ("Mixed Delivery Modes"). */
+  deliveryMode?: string | null;
+  deliveryModeLabel?: string | null;
   totalPayableAmount: number;
   currency: string;
   orderStatus: string;
@@ -78,6 +84,8 @@ export interface AdminOrderListQuery {
   fromUtc?: string;
   toUtc?: string;
   q?: string;
+  /** BE-3: SELF_COLLECTION | SELLER_DELIVERY | PLATFORM_ARRANGED_DELIVERY. */
+  deliveryMode?: string;
 }
 
 export interface AdminOrderLineDto {
@@ -114,6 +122,12 @@ export interface AdminSubOrderDto {
   status: string;
   fulfillmentStatus: string;
   fulfillmentMethod: string | null;
+  /** BE-3: this seller's delivery mode; with seller-managed delivery, the carrier and tracking the seller entered. */
+  deliveryMode?: string | null;
+  deliveryModeLabel?: string | null;
+  carrierName?: string | null;
+  trackingNumber?: string | null;
+  dispatchedAtUtc?: string | null;
   claimStatus: string | null;
   payoutEligibility: string | null;
   deliveredAtUtc: string | null;

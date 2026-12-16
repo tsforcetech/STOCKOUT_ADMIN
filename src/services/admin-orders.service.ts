@@ -31,7 +31,7 @@ export const adminOrdersService = {
   list: (q: AdminOrderListQuery, signal?: AbortSignal) =>
     http.get<PagedResponse<AdminOrderListItemDto>>(orders, {
       signal,
-      query: { page: q.page, pageSize: q.pageSize, status: opt(q.status), paymentStatus: opt(q.paymentStatus), sellerOrganizationId: opt(q.sellerOrganizationId), buyerOrganizationId: opt(q.buyerOrganizationId), fromUtc: opt(q.fromUtc), toUtc: opt(q.toUtc), q: opt(q.q) },
+      query: { page: q.page, pageSize: q.pageSize, status: opt(q.status), paymentStatus: opt(q.paymentStatus), sellerOrganizationId: opt(q.sellerOrganizationId), buyerOrganizationId: opt(q.buyerOrganizationId), fromUtc: opt(q.fromUtc), toUtc: opt(q.toUtc), q: opt(q.q), deliveryMode: opt(q.deliveryMode) },
     }),
   detail: (id: string, signal?: AbortSignal) => http.get<AdminOrderDetailDto>(`${orders}/${seg(id)}`, { signal }),
   /** Porter bookings per shipment (PORTER-BOOKING-01). */

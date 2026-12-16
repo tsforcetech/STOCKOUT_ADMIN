@@ -36,8 +36,10 @@ const STEP: Record<FulfillmentTarget, { label: string; text: string; proof: "req
 };
 
 /** Freight steps StockOut records (PREPARING → IN_TRANSIT → DELIVERED); the server validates every transition. */
-export function nextDeliverySteps(so: Pick<AdminSubOrderDto, "status" | "fulfillmentStatus" | "fulfillmentMethod">): FulfillmentTarget[] {
+export function nextDeliverySteps(so: Pick<AdminSubOrderDto, "status" | "fulfillmentStatus" | "fulfillmentMethod"> & Partial<Pick<AdminSubOrderDto, "deliveryMode">>): FulfillmentTarget[] {
   if (!(is(so.status, "CONFIRMED") || is(so.status, "IN_FULFILLMENT"))) return [];
+  // BE-3: the seller records dispatch and delivery for seller-managed delivery; StockOut verifies the proof instead.
+  if (is(so.deliveryMode, "SELLER_DELIVERY") || is(so.deliveryMode, "SELF_COLLECTION")) return [];
   // Collection orders (older, before freight-only) are not moved by StockOut freight.
   if (["BUYER_PICKUP", "SELF_COLLECTION", "PICKUP"].some((m) => is(so.fulfillmentMethod, m))) return [];
   const f = so.fulfillmentStatus;

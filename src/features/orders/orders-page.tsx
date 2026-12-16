@@ -19,7 +19,7 @@ import type { AdminOrderListItemDto } from "@/api/types/admin-orders";
 import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
 import { sellersService } from "@/services/sellers.service";
 import { fmtUtc } from "@/features/listings/shared";
-import { OrdersAccessNotice, PAYMENT_STATUS_FILTER, paymentLabel, paymentMethodLabel } from "./order-labels";
+import { DELIVERY_MODES, OrdersAccessNotice, PAYMENT_STATUS_FILTER, deliveryModeLabel, paymentLabel, paymentMethodLabel } from "./order-labels";
 import { RANGES, confirmBy, friendlyDate, orderFulfilment, orderPayment, ordersCsv, rangeBounds } from "./order-list-helpers";
 import { OrderQuickView } from "./order-quick-view";
 import { BuyerCompany, useBuyerNames } from "@/features/listings/shared";
@@ -49,7 +49,7 @@ export function OrdersNav() {
 
 const sellerName = (s: AdminOrderListItemDto["sellers"][number]) => s.sellerLegalName || s.sellerTradingName || s.sellerOrganizationId.slice(0, 8).toUpperCase();
 
-const DEFAULTS = { page: 1, pageSize: 20, status: "", payment: "", q: "", range: "30d", from: "", to: "", seller: "" };
+const DEFAULTS = { page: 1, pageSize: 20, status: "", payment: "", q: "", range: "30d", from: "", to: "", seller: "", mode: "" };
 const EXPORT_PAGE = 100;
 const EXPORT_MAX_PAGES = 20;
 
@@ -61,7 +61,7 @@ export default function OrdersPage() {
   const [exporting, setExporting] = React.useState<string | null>(null);
   const bounds = React.useMemo(() => rangeBounds(s.range, s.from, s.to), [s.range, s.from, s.to]);
   const summary = useQuery({ queryKey: adminOrderKeys.summary(bounds), queryFn: ({ signal }) => adminOrdersService.summary(bounds, signal) });
-  const filters = { status: s.status || undefined, paymentStatus: s.payment || undefined, q: s.q.trim() || undefined, sellerOrganizationId: s.seller || undefined, ...bounds };
+  const filters = { status: s.status || undefined, paymentStatus: s.payment || undefined, q: s.q.trim() || undefined, sellerOrganizationId: s.seller || undefined, deliveryMode: s.mode || undefined, ...bounds };
   const query = { page: s.page, pageSize: s.pageSize, ...filters };
   const list = useQuery({ queryKey: adminOrderKeys.list(query), queryFn: ({ signal }) => adminOrdersService.list(query, signal), placeholderData: (p) => p });
   const sellers = useQuery({ queryKey: ["admin", "marketplace-sellers"], queryFn: ({ signal }) => sellersService.list(signal), staleTime: 5 * 60_000, retry: false });
@@ -101,6 +101,11 @@ export default function OrdersPage() {
             <p className="text-[11px] text-muted-foreground" title={fmtUtc(row.original.createdAtUtc)}>
               {friendlyDate(row.original.createdAtUtc)}
             </p>
+            {deliveryModeLabel(row.original.deliveryMode, row.original.deliveryModeLabel) && (
+              <p className="text-[11px] text-muted-foreground" data-testid="order-delivery-mode">
+                {deliveryModeLabel(row.original.deliveryMode, row.original.deliveryModeLabel)}
+              </p>
+            )}
           </div>
         ),
       },
@@ -184,7 +189,7 @@ export default function OrdersPage() {
     { value: "COMPLETED", label: "Completed", count: sm?.completedOrders },
     { value: "CANCELLED", label: "Cancelled", count: sm?.cancelledOrders },
   ];
-  const filtered = !!s.status || !!s.payment || !!s.q || !!s.seller;
+  const filtered = !!s.status || !!s.payment || !!s.q || !!s.seller || !!s.mode;
   const loading = summary.isLoading;
   const unavailable = summary.error ? "Couldn't load" : undefined;
 
@@ -268,6 +273,14 @@ export default function OrdersPage() {
                   </option>
                 ))}
               </NativeSelect>
+              <NativeSelect className="h-[38px] w-full sm:w-56" value={s.mode} onChange={(e) => set({ mode: e.target.value }, { resetPage: true })} aria-label="Delivery mode">
+                <option value="">Any delivery mode</option>
+                {DELIVERY_MODES.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </NativeSelect>
               <NativeSelect className="h-[38px] w-full sm:w-56" value={s.seller} onChange={(e) => set({ seller: e.target.value }, { resetPage: true })} aria-label="Seller" disabled={!sellers.data}>
                 <option value="">{sellers.error ? "Sellers unavailable" : "All sellers"}</option>
                 {[...(sellers.data ?? [])]
@@ -283,7 +296,7 @@ export default function OrdersPage() {
           right={
             <>
               {filtered && (
-                <Button variant="ghost" size="sm" onClick={() => set({ status: "", payment: "", q: "", seller: "" }, { resetPage: true })}>
+                <Button variant="ghost" size="sm" onClick={() => set({ status: "", payment: "", q: "", seller: "", mode: "" }, { resetPage: true })}>
                   <XIcon /> Reset
                 </Button>
               )}
