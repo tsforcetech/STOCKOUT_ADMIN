@@ -230,6 +230,8 @@ export interface CandidateVersionDto {
   versionStatus: ListingVersionStatus;
   title: string;
   description: string | null;
+  /** BE-1: all key features of this version, in order. Older API versions omit it. */
+  keyFeatures?: string[];
   pricingMode: PricingMode;
   basePrice: number;
   currency: string;
@@ -252,6 +254,8 @@ export interface PublishedVersionDto {
   versionStatus: ListingVersionStatus;
   title: string;
   description: string | null;
+  /** BE-1: the live key features. Older API versions omit it. */
+  keyFeatures?: string[];
   pricingMode: PricingMode;
   basePrice: number;
   currency: string;
@@ -280,6 +284,10 @@ export interface MediaAssetDto {
   fileAssetId: Guid;
   isPrimary: boolean;
   displayOrder: number;
+  /** BE-2: IMAGE or DOCUMENT (older API versions omit it: images only). */
+  mediaType?: string;
+  /** BE-2: DATASHEET, CATALOGUE, CERTIFICATE, TEST_REPORT, WARRANTY_CARD or OTHER, for documents. */
+  documentType?: string | null;
   /** F2-E: short-lived (15 min) presigned URL for reviewers; null when it couldn't be issued. */
   downloadUrl?: string | null;
   expiresAtUtc?: IsoDateTime | null;

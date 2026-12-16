@@ -8,6 +8,8 @@ export interface AdminListingVersionDto {
   categoryId: string;
   title: string;
   description: string | null;
+  /** BE-1: ordered key features (all values). Older API versions omit it. */
+  keyFeatures?: string[];
   pricingMode: string;
   currency: string;
   basePrice: number;
@@ -112,6 +114,8 @@ export type AdminListingTargetStatus = "ACTIVE" | "PAUSED" | "ARCHIVED";
 export interface AdminEditListingRequest {
   title?: string;
   description?: string | null;
+  /** BE-1: the whole ordered list when it changed; omitted = unchanged, [] clears. */
+  keyFeatures?: string[];
   categoryId?: string;
   brandId?: string | null;
   conditionId?: string | null;

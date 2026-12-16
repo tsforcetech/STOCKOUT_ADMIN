@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithApp } from "@/test/render";
 import { mockFetch } from "@/test/http";
 import type { ListingModerationDetailResponse } from "@/api/types/catalog-moderation";
-import { MediaList } from "../review/version-comparison";
+import { MediaList, VersionComparison } from "../review/version-comparison";
 import { SignedFileLink, urlFresh } from "../shared";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -53,5 +53,39 @@ describe("reviewer media (F2-E)", () => {
     await waitFor(() => expect(tab.location.href).toBe("https://media.example/doc.pdf?sig=new"));
     expect(refresh).toHaveBeenCalledOnce();
     openSpy.mockRestore();
+  });
+
+  it("BE-2: lists documents apart from photos, with their type label and a signed link", async () => {
+    mockFetch([]);
+    const withDocs = {
+      ...detail,
+      mediaAssets: [
+        detail.mediaAssets[0],
+        { listingMediaAssetId: "d-1", fileAssetId: "f-9", isPrimary: false, displayOrder: 3, mediaType: "DOCUMENT", documentType: "TEST_REPORT", downloadUrl: "https://media.example/r.pdf?sig=a", expiresAtUtc: "2999-01-01T00:00:00Z" },
+        { listingMediaAssetId: "d-2", fileAssetId: "f-8", isPrimary: false, displayOrder: 4, mediaType: "DOCUMENT", documentType: "Datasheet", downloadUrl: null, expiresAtUtc: null },
+      ],
+    } as unknown as ListingModerationDetailResponse;
+    renderWithApp([{ path: "/", element: <MediaList detail={withDocs} /> }], "/");
+    expect(await screen.findByText("1 photo attached by the seller.")).toBeInTheDocument();
+    expect(screen.queryByAltText("Listing photo 3")).not.toBeInTheDocument();
+    const docs = screen.getByTestId("listing-documents");
+    expect(docs).toHaveTextContent("Documents (2)");
+    expect(docs).toHaveTextContent("Test report");
+    expect(docs).toHaveTextContent("Datasheet");
+    expect(screen.getAllByRole("button", { name: "Open" })).toHaveLength(2);
+  });
+
+  it("BE-1: compares key features and flags the row when they changed", async () => {
+    const v = { listingId: "l-1", listingVersionId: "v-2", title: "T", description: null, pricingMode: "FIXED", basePrice: 1, currency: "AED", categoryId: "c", brandId: null, conditionId: null, gradeId: null, quantityUnitId: null, createdAtUtc: "2026-01-01T00:00:00", updatedAtUtc: null };
+    const d = {
+      ...detail,
+      candidateVersion: { ...v, keyFeatures: ["Low noise fan", "R410A refrigerant"] },
+      publishedVersion: { ...v, listingVersionId: "v-1", keyFeatures: ["Low noise fan"] },
+      attributes: [],
+    } as unknown as ListingModerationDetailResponse;
+    renderWithApp([{ path: "/", element: <VersionComparison detail={d} /> }], "/");
+    const row = (await screen.findByText("Key features")).closest("tr")!;
+    expect(row).toHaveTextContent("R410A refrigerant");
+    expect(row.querySelectorAll("li")).toHaveLength(3);
   });
 });

@@ -15,6 +15,20 @@ import type {
 } from "@/api/types/catalog-moderation";
 import { PanelTitle, SignedFileLink, fmtUtc, fmtUtcDate, urlFresh } from "../shared";
 import { moderationService } from "@/services/moderation.service";
+import { documentTypeLabel } from "../listing-documents";
+
+const isDocument = (m: MediaAssetDto) => (m.mediaType ?? "").toUpperCase() === "DOCUMENT";
+
+function FeatureList({ items }: { items: string[] | null | undefined }) {
+  if (!items?.length) return dash;
+  return (
+    <ol className="list-decimal space-y-0.5 pl-4">
+      {items.map((f, i) => (
+        <li key={i}>{f}</li>
+      ))}
+    </ol>
+  );
+}
 
 interface Row {
   label: string;
@@ -60,6 +74,13 @@ export function VersionComparison({
       ),
       a: c.description,
       b: p?.description,
+    },
+    {
+      label: "Key features",
+      candidate: <FeatureList items={c.keyFeatures} />,
+      published: p ? <FeatureList items={p.keyFeatures} /> : dash,
+      a: JSON.stringify(c.keyFeatures ?? []),
+      b: p ? JSON.stringify(p.keyFeatures ?? []) : undefined,
     },
     {
       label: "Pricing mode",
@@ -410,9 +431,12 @@ export function MediaList({
 }: {
   detail: ListingModerationDetailResponse;
 }) {
-  const media = [...detail.mediaAssets].sort(
+  const sorted = [...detail.mediaAssets].sort(
     (a, b) => a.displayOrder - b.displayOrder,
   );
+  const media = sorted.filter((m) => !isDocument(m));
+  const documents = sorted.filter(isDocument);
+  const { listingId, listingVersionId } = detail.candidateVersion;
   const [results, setResults] = React.useState<Record<string, boolean>>({});
   const onState = React.useCallback((id: string, ok: boolean) => setResults((r) => (r[id] === ok ? r : { ...r, [id]: ok })), []);
   const blocked = Object.values(results).filter((ok) => !ok).length;
@@ -430,7 +454,7 @@ export function MediaList({
         <>
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
             {media.map((m) => (
-              <MediaTile key={m.listingMediaAssetId} listingId={detail.candidateVersion.listingId} versionId={detail.candidateVersion.listingVersionId} media={m} onState={onState} />
+              <MediaTile key={m.listingMediaAssetId} listingId={listingId} versionId={listingVersionId} media={m} onState={onState} />
             ))}
           </ul>
           {blocked > 0 && (
@@ -440,6 +464,25 @@ export function MediaList({
             </p>
           )}
         </>
+      )}
+      {documents.length > 0 && (
+        <div className="mt-5" data-testid="listing-documents">
+          <h3 className="text-sm font-semibold">Documents ({documents.length})</h3>
+          <ul className="mt-2 divide-y divide-border rounded-xl border border-border">
+            {documents.map((d, i) => (
+              <li key={d.listingMediaAssetId} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+                <span>
+                  {documentTypeLabel(d.documentType)} <span className="text-muted-foreground">· Document {i + 1}</span>
+                </span>
+                <SignedFileLink
+                  url={urlFresh(d.downloadUrl, d.expiresAtUtc) ? d.downloadUrl : null}
+                  expiresAtUtc={d.expiresAtUtc}
+                  refresh={() => moderationService.mediaDownloadUrl(listingId, listingVersionId, d.listingMediaAssetId)}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </SectionCard>
   );

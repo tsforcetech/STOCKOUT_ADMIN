@@ -83,6 +83,26 @@ describe("E9 admin listing edit", () => {
     expect(patch.headers.get("X-Idempotency-Key")).toBeTruthy();
   });
 
+  it("BE-1: key features are sent only when changed, in order; removing all sends [] to clear", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const kf = { ...detail, publishedVersion: { ...detail.publishedVersion, keyFeatures: ["Hot-dip galvanised", "BS 1387 medium"] } };
+    const { calls } = api([
+      { method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(kf) },
+      { method: "PATCH", path: `/api/v1/admin/listings/${L1}`, respond: () => ok({ listingId: L1, status: "PUBLISHED", resultingState: "APPROVAL_REQUIRED", resultingStateMessage: "Approval required", draftVersionId: "d", publishedVersionId: "v", rowVersion: "x", auditId: "a", allowedOperations: ["EDIT"] }) },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    await userEvent.click(screen.getByRole("button", { name: "Edit listing" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(await within(dlg).findByLabelText("Key feature 1")).toHaveValue("Hot-dip galvanised");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Remove key feature 2" }));
+    await userEvent.click(within(dlg).getByRole("button", { name: "Remove key feature 1" }));
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Seller asked to clear");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
+    expect(await within(dlg).findByText("Approval required")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ keyFeatures: [], reason: "Seller asked to clear", rowVersion: "AAAAAAAAB9E=" });
+  });
+
   it("v1.4 L4: compare-at price, minimum order, weight and fulfilment flags are sent only when changed; empty clears", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     const l4 = { ...detail, publishedVersion: { ...detail.publishedVersion, compareAtPrice: 130, minOrderQty: null, weightPerUnitKg: null, selfCollectionEligible: null, deliveryEligible: true, collectionInstructions: null } };

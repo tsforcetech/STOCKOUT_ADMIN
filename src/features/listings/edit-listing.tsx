@@ -18,6 +18,8 @@ import { AttributeInput, attributeError } from "./attribute-input";
 import { Link } from "react-router";
 import { Notice, fmtUtc } from "./shared";
 import { listingKeys } from "./queries";
+import { KeyFeaturesField } from "./key-features-field";
+import { keyFeatureErrors, keyFeaturesPayload, serverKeyFeatureErrors } from "./key-features";
 
 /** Server codes from AdminListingService → plain words. Anything else shows the server's own message. */
 export const LISTING_EDIT_MESSAGES: Record<string, string> = {
@@ -79,6 +81,7 @@ type Img = { fileAssetId: string; url: string | null; isNew: boolean };
 interface Form {
   title: string;
   description: string;
+  keyFeatures: string[];
   categoryId: string;
   brandId: string;
   conditionId: string;
@@ -118,6 +121,7 @@ function initial(d: AdminListingDetailResponse): Omit<Form, "reason" | "publish"
   return {
     title: v?.title ?? "",
     description: v?.description ?? "",
+    keyFeatures: [...(v?.keyFeatures ?? [])],
     categoryId: v?.categoryId ?? "",
     brandId: v?.brandId ?? "",
     conditionId: v?.conditionId ?? "",
@@ -154,6 +158,8 @@ export function buildChanges(d: AdminListingDetailResponse, f: Form, schemaIds: 
   const c: Omit<AdminEditListingRequest, "reason" | "rowVersion"> = {};
   if (f.title.trim() && f.title.trim() !== o.title) c.title = f.title.trim();
   if (f.description.trim() !== o.description.trim()) c.description = f.description.trim() || null;
+  // BE-1: the whole list when anything in it changed (order included); [] clears it.
+  if (!same(keyFeaturesPayload(f.keyFeatures), keyFeaturesPayload(o.keyFeatures))) c.keyFeatures = keyFeaturesPayload(f.keyFeatures);
   const categoryChanged = !!f.categoryId && f.categoryId !== o.categoryId;
   if (categoryChanged) c.categoryId = f.categoryId;
   if (f.brandId !== o.brandId) c.brandId = orNull(f.brandId);
@@ -330,6 +336,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   const d = q.data;
   const [f, setF] = React.useState<Form | null>(null);
   const [serverFields, setServerFields] = React.useState<Record<string, string>>({});
+  const [kfServer, setKfServer] = React.useState<{ list?: string; rows: Record<number, string> } | null>(null);
   const set = (p: Partial<Form>) => {
     setF((x) => (x ? { ...x, ...p } : x));
     if (p.categoryId !== undefined) setError(null);
@@ -400,7 +407,9 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   const noMode = !!f && !f.selfCollection && !f.delivery;
   // The server needs country, emirate and city together (or none). Legacy drafts can have one missing.
   const locMissing = !!f && [f.country, f.emirate, f.city].some((x) => x.trim()) && [f.country, f.emirate, f.city].some((x) => !x.trim());
-  const invalid = priceInvalid || stockInvalid || compareInvalid || moqInvalid || dimsInvalid || notesInvalid || noMode || locMissing || attrErrors.length > 0;
+  const kf = f ? keyFeatureErrors(f.keyFeatures) : { rows: {} as Record<number, string> };
+  const kfInvalid = !!kf.list || Object.keys(kf.rows).length > 0;
+  const invalid = kfInvalid || priceInvalid || stockInvalid || compareInvalid || moqInvalid || dimsInvalid || notesInvalid || noMode || locMissing || attrErrors.length > 0;
   const allowedBrandIds = new Set((catBrands.data ?? []).map((b) => b.brandId));
   const brandOptions = (brands.data ?? []).filter((b) => b.isActive && (allowedBrandIds.size === 0 || allowedBrandIds.has(b.brandId)));
   const brandNotAllowed = !!f?.brandId && allowedBrandIds.size > 0 && !allowedBrandIds.has(f.brandId);
@@ -418,6 +427,12 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
       key.current = `admin_lst_edit_${newId()}`;
       await Promise.all([qc.invalidateQueries({ queryKey: listingKeys.all }), qc.invalidateQueries({ queryKey: adminListingKeys.detail(d.listingId) })]);
     } catch (e) {
+      const kfs = serverKeyFeatureErrors(e, f.keyFeatures);
+      setKfServer(kfs);
+      if (kfs) {
+        setError(kfs.list ?? "Check the key features marked below.");
+        return;
+      }
       const fe = isApiError(e) ? (e.fieldErrors ?? {}) : {};
       const byField = Object.fromEntries(Object.entries(fe).map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : String(v)]));
       setServerFields(byField);
@@ -434,7 +449,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   const txt = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => set({ [k]: e.target.value } as Partial<Form>);
   const sorted = <T extends { name: string }>(xs: T[] | undefined) => [...(xs ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const unitSymbol = units.data?.find((u) => u.unitId === f?.unitId)?.symbol ?? "";
-  const reviewNote = changes.title || changes.description !== undefined || changes.price !== undefined || changes.categoryId || changes.brandId !== undefined || changes.attributes || changes.media || changes.conditionId !== undefined || changes.gradeId !== undefined || changes.quantityUnitId !== undefined || changes.location !== undefined;
+  const reviewNote = changes.title || changes.description !== undefined || changes.keyFeatures !== undefined || changes.price !== undefined || changes.categoryId || changes.brandId !== undefined || changes.attributes || changes.media || changes.conditionId !== undefined || changes.gradeId !== undefined || changes.quantityUnitId !== undefined || changes.location !== undefined;
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
@@ -487,6 +502,16 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
                 <FormField label="Description" htmlFor="le-desc">
                   <Textarea id="le-desc" rows={3} value={f.description} maxLength={4000} onChange={txt("description")} />
                 </FormField>
+                <KeyFeaturesField
+                  value={f.keyFeatures}
+                  disabled={!canEdit || busy}
+                  errors={{ ...kf.rows, ...(kfServer?.rows ?? {}) }}
+                  listError={kf.list ?? kfServer?.list}
+                  onChange={(keyFeatures) => {
+                    setKfServer(null);
+                    set({ keyFeatures });
+                  }}
+                />
               </Section>
 
               <Section title="Category, brand and condition">
