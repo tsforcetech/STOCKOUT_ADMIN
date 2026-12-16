@@ -33,6 +33,18 @@ describe("admin notifications open their record", () => {
     expect(at("INVOICE")).toBe(`/invoices?open=${ID}`);
   });
 
+  it("BE-7: navigationTarget first (relative only), then the record fallback", () => {
+    const nav = (navigationTarget: string) => inboxHref({ navigationTarget, relatedEntityType: "ORDER", relatedEntityId: ID });
+    expect(nav(`/go/suborder/${ID}`)).toBe(`/go/suborder/${ID}`);
+    expect(nav(`/sellers?open=${ID}`)).toBe(`/sellers?open=${ID}`);
+    expect(nav("/payments")).toBe("/payments");
+    expect(nav(`/go/invoice/${ID}`)).toBe(`/invoices?open=${ID}`);
+    // External or protocol-relative targets are never followed.
+    expect(nav("https://evil.example/x")).toBe(`/orders/${ID}`);
+    expect(nav("//evil.example/x")).toBe(`/orders/${ID}`);
+    expect(nav(`/seller/orders/${ID}`)).toBe(`/orders/${ID}`);
+  });
+
   it("a listing opens its review page (the pending version, else the live one)", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     mockFetch([...sessionRoutes(["catalog:listings:view"]), { method: "GET", path: `/api/v1/admin/listings/${ID}`, respond: () => ({ body: { success: true, data: { listingId: ID, currentDraftVersionId: null, publishedVersionId: "v-1" } } }) }]);

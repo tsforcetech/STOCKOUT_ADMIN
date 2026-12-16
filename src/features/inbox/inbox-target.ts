@@ -17,6 +17,8 @@ const MAP: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^\/admin\/orders\/claims(\/.*)?$/i, () => "/orders/claims"],
   [/^\/admin\/orders\/([0-9a-f-]{36})$/i, (m) => `/orders/${m[1]}`],
   [/^\/admin\/orders\/?$/i, () => "/orders"],
+  // BE-7: /go/invoice is the buyer site's invoice opener; in the console an invoice opens on the invoices page.
+  [/^\/go\/invoice\/([0-9a-f-]{36})$/i, (m) => `/invoices?open=${m[1]}`],
 ];
 
 export function inboxHref(n: { navigationTarget: string | null; relatedEntityType: string | null; relatedEntityId: string | null }): string | null {
