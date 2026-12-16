@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { renderWithApp } from "@/test/render";
 import { mockFetch } from "@/test/http";
 import type { ListingModerationDetailResponse } from "@/api/types/catalog-moderation";
-import { MediaList, VersionComparison } from "../review/version-comparison";
+import { AttributesComparison, MediaList, VersionComparison } from "../review/version-comparison";
 import { SignedFileLink, urlFresh } from "../shared";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -87,5 +87,25 @@ describe("reviewer media (F2-E)", () => {
     const row = (await screen.findByText("Key features")).closest("tr")!;
     expect(row).toHaveTextContent("R410A refrigerant");
     expect(row.querySelectorAll("li")).toHaveLength(3);
+  });
+
+  it("shows catalog names instead of IDs for brand, unit and attributes", async () => {
+    const env = (data: unknown) => ({ body: { success: true, data } });
+    mockFetch([
+      { method: "GET", path: "/api/v1/admin/catalog/brands", respond: () => env([{ brandId: "b-1", code: "YORK", name: "York" }]) },
+      { method: "GET", path: "/api/v1/admin/catalog/units", respond: () => env([{ unitId: "u-1", code: "PCS", name: "Pieces", symbol: "pcs" }]) },
+      { method: "GET", path: "/api/v1/admin/catalog/conditions", respond: () => env([]) },
+      { method: "GET", path: "/api/v1/admin/catalog/grades", respond: () => env([]) },
+      { method: "GET", path: "/api/v1/admin/catalog/categories", respond: () => env([]) },
+      { method: "GET", path: "/api/v1/admin/catalog/attributes", respond: () => env([{ attributeDefinitionId: "a-1", code: "MODEL", name: "Model number" }]) },
+    ]);
+    const v = { listingId: "l-1", listingVersionId: "v-2", title: "T", description: null, pricingMode: "FIXED", basePrice: 1, currency: "AED", categoryId: "c", brandId: "b-1", conditionId: null, gradeId: "g-unknown", quantityUnitId: "u-1", createdAtUtc: "2026-01-01T00:00:00", updatedAtUtc: null };
+    const d = { ...detail, candidateVersion: v, publishedVersion: null, candidateAttributes: [{ attributeDefinitionId: "a-1", values: ["YDFC12"] }], publishedAttributes: [] } as unknown as ListingModerationDetailResponse;
+    renderWithApp([{ path: "/", element: <><VersionComparison detail={d} /><AttributesComparison detail={d} /></> }], "/");
+    await waitFor(() => expect(screen.getByText("Brand").closest("tr")).toHaveTextContent("York"));
+    await waitFor(() => expect(screen.getByText("Quantity unit").closest("tr")).toHaveTextContent("Pieces (pcs)"));
+    expect(await screen.findByText("Model number")).toBeInTheDocument();
+    // An ID the catalog doesn't know still shows (as the ID) rather than disappearing.
+    expect(screen.getByText("Grade").closest("tr")).toHaveTextContent("g-unkno");
   });
 });

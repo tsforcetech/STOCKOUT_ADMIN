@@ -16,6 +16,7 @@ import type {
 import { PanelTitle, SignedFileLink, fmtUtc, fmtUtcDate, urlFresh } from "../shared";
 import { moderationService } from "@/services/moderation.service";
 import { documentTypeLabel } from "../listing-documents";
+import { useCatalogNames } from "./catalog-names";
 
 const isDocument = (m: MediaAssetDto) => (m.mediaType ?? "").toUpperCase() === "DOCUMENT";
 
@@ -40,7 +41,9 @@ interface Row {
 }
 
 const dash = <span className="text-muted-foreground">—</span>;
-const idOrDash = (v: string | null) => (v ? <IdText value={v} /> : dash);
+/** The catalog name when we can resolve it; the ID only as a fallback (unknown or deactivated item). */
+const nameOrId = (v: string | null | undefined, name: (id: string | null | undefined) => string | undefined) =>
+  v ? (name(v) ?? <IdText value={v} />) : dash;
 
 /** Candidate version vs currently published version, side by side with changed rows flagged. */
 export function VersionComparison({
@@ -51,6 +54,7 @@ export function VersionComparison({
   const c = detail.candidateVersion;
   const p = detail.publishedVersion;
   const sameAsPublished = p?.listingVersionId === c.listingVersionId;
+  const names = useCatalogNames();
 
   const rows: Row[] = [
     {
@@ -112,7 +116,7 @@ export function VersionComparison({
         p.categoryId === c.categoryId ? (
           c.categoryName
         ) : (
-          <IdText value={p.categoryId} />
+          nameOrId(p.categoryId, names.category)
         )
       ) : (
         dash
@@ -122,29 +126,29 @@ export function VersionComparison({
     },
     {
       label: "Brand",
-      candidate: idOrDash(c.brandId),
-      published: p ? idOrDash(p.brandId) : dash,
+      candidate: nameOrId(c.brandId, names.brand),
+      published: p ? nameOrId(p.brandId, names.brand) : dash,
       a: c.brandId,
       b: p?.brandId,
     },
     {
       label: "Condition",
-      candidate: idOrDash(c.conditionId),
-      published: p ? idOrDash(p.conditionId) : dash,
+      candidate: nameOrId(c.conditionId, names.condition),
+      published: p ? nameOrId(p.conditionId, names.condition) : dash,
       a: c.conditionId,
       b: p?.conditionId,
     },
     {
       label: "Grade",
-      candidate: idOrDash(c.gradeId),
-      published: p ? idOrDash(p.gradeId) : dash,
+      candidate: nameOrId(c.gradeId, names.grade),
+      published: p ? nameOrId(p.gradeId, names.grade) : dash,
       a: c.gradeId,
       b: p?.gradeId,
     },
     {
       label: "Quantity unit",
-      candidate: idOrDash(c.quantityUnitId),
-      published: p ? idOrDash(p.quantityUnitId) : dash,
+      candidate: nameOrId(c.quantityUnitId, names.unit),
+      published: p ? nameOrId(p.quantityUnitId, names.unit) : dash,
       a: c.quantityUnitId,
       b: p?.quantityUnitId,
     },
@@ -278,6 +282,7 @@ export function AttributesComparison({
   const cand = new Map(
     detail.candidateAttributes.map((a) => [a.attributeDefinitionId, a]),
   );
+  const names = useCatalogNames();
   const pub = new Map(
     detail.publishedAttributes.map((a) => [a.attributeDefinitionId, a]),
   );
@@ -286,7 +291,7 @@ export function AttributesComparison({
     <SectionCard>
       <PanelTitle
         title="Attributes"
-        description="Attribute definitions are identified by ID; the moderation API does not return attribute names."
+        description="Category details the seller filled in for this version."
       />
       {ids.length === 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -327,9 +332,7 @@ export function AttributesComparison({
                 const diff = hasPublished && a !== b;
                 return (
                   <tr key={id} className={cn(diff && "bg-warning-soft/50")}>
-                    <td className="px-4 py-2.5">
-                      <IdText value={id} />
-                    </td>
+                    <td className="px-4 py-2.5">{names.attribute(id) ?? <IdText value={id} />}</td>
                     <td className="px-4 py-2.5">{a ?? dash}</td>
                     {hasPublished && (
                       <td className="px-4 py-2.5 text-muted-foreground">
