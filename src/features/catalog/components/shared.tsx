@@ -172,3 +172,8 @@ export function statUnavailable(permitted: boolean, error: unknown): string | un
   if (error) return "Unavailable";
   return undefined;
 }
+
+/** Summary-card click handler for the catalog status filter ("" shows everything). */
+export function statusCard(current: string, set: (patch: { status: string }) => void, status: string) {
+  return { onClick: () => set({ status }), active: status !== "" && current === status };
+}

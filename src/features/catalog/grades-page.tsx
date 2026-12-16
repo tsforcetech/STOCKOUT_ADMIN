@@ -18,7 +18,7 @@ import { formatNumber } from "@/lib/utils/format";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { catalogKeys, useConditionsQuery, useGradesQuery } from "./lib/queries";
 import { useCatalogMutation } from "./lib/use-catalog-mutation";
-import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue } from "./components/shared";
+import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue, statusCard } from "./components/shared";
 import { ConditionGradeFormDialog } from "./components/condition-grade-form-dialog";
 
 function GradesContent() {
@@ -111,10 +111,11 @@ function GradesContent() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Grades", value: formatNumber(grades.length), hint: "All grades", icon: <RankingIcon />, loading, unavailable },
-          { label: "Active", value: formatNumber(active), hint: "Assignable to conditions", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
-          { label: "Inactive", value: formatNumber(grades.length - active), hint: "Not assignable", icon: <ProhibitIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, ""), label: "Grades", value: formatNumber(grades.length), hint: "All grades", icon: <RankingIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "active"), label: "Active", value: formatNumber(active), hint: "Assignable to conditions", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "inactive"), label: "Inactive", value: formatNumber(grades.length - active), hint: "Not assignable", icon: <ProhibitIcon />, loading, unavailable },
           {
+            to: "/catalog/conditions",
             label: "Conditions",
             value: formatNumber(conditionsQuery.data?.length),
             hint: "Conditions grades can map to",

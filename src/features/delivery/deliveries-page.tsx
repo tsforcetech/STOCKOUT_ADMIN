@@ -27,7 +27,7 @@ const VIEWS = [
   { value: "reconciliation", label: "Needs reconciliation" },
 ];
 
-function Summary() {
+function Summary({ status, view, pick }: { status: string; view: string; pick: (patch: { status?: string; view?: string }) => void }) {
   const q = useQuery({ queryKey: adminDeliveryKeys.summary, queryFn: ({ signal }) => adminDeliveryService.summary(signal) });
   const s = q.data;
   const n = (v: number | undefined) => (v == null ? "—" : formatNumber(v));
@@ -37,10 +37,12 @@ function Summary() {
     <div className="space-y-2">
       <StatCards
         items={[
-          { label: "Being prepared", value: n(s?.pendingPreparation), hint: `${n(s?.readyForCollection)} ready for collection`, loading: q.isLoading, unavailable, icon: <PackageIcon /> },
-          { label: "On the way", value: n((s?.inTransit ?? 0) + (s?.driverAssigned ?? 0) + (s?.awaitingDriver ?? 0)), hint: `${n(s?.inTransit)} in transit`, loading: q.isLoading, unavailable, icon: <TruckIcon /> },
-          { label: "Delivered", value: n(s?.delivered), hint: `${n(s?.cancelled)} cancelled`, loading: q.isLoading, unavailable, icon: <CheckCircleIcon /> },
+          { onClick: () => pick({ status: "PREPARING", view: "all" }), active: status === "PREPARING", label: "Being prepared", value: n(s?.pendingPreparation), hint: `${n(s?.readyForCollection)} ready for collection`, loading: q.isLoading, unavailable, icon: <PackageIcon /> },
+          { onClick: () => pick({ status: "IN_TRANSIT", view: "all" }), active: status === "IN_TRANSIT", label: "On the way", value: n((s?.inTransit ?? 0) + (s?.driverAssigned ?? 0) + (s?.awaitingDriver ?? 0)), hint: `${n(s?.inTransit)} in transit`, loading: q.isLoading, unavailable, icon: <TruckIcon /> },
+          { onClick: () => pick({ status: "DELIVERED", view: "all" }), active: status === "DELIVERED", label: "Delivered", value: n(s?.delivered), hint: `${n(s?.cancelled)} cancelled`, loading: q.isLoading, unavailable, icon: <CheckCircleIcon /> },
           {
+            onClick: () => pick({ status: "", view: "exceptions" }),
+            active: view === "exceptions",
             label: "Needs attention",
             value: n(attention),
             hint: `${n(s?.deliveryExceptions)} exceptions · ${n(s?.manualReconciliationRequired)} reconciliation`,
@@ -113,7 +115,7 @@ export default function DeliveriesPage() {
         description="Every shipment and collection across orders. Shipments without a carrier booking are delivered manually by the StockOut team."
       />
       <div className="space-y-4">
-        <Summary />
+        <Summary status={state.status} view={state.view} pick={(patch) => setState(patch, { resetPage: true })} />
         <SectionCard>
           <FilterPills label="View" items={VIEWS} value={state.view} onChange={(view) => setState({ view }, { resetPage: true })} className="mb-3" />
           <Toolbar

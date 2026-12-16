@@ -23,7 +23,7 @@ import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { catalogKeys, useCategoriesQuery, useTemplatesQuery } from "./lib/queries";
 import { categoryPath, indexCategories } from "./lib/category-tree";
 import { useCatalogMutation } from "./lib/use-catalog-mutation";
-import { CreateButton, EntityRowActions, Notice, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue } from "./components/shared";
+import { CreateButton, EntityRowActions, Notice, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue, statusCard } from "./components/shared";
 import { TemplateFormDialog } from "./components/template-form-dialog";
 import { TemplateItemsDialog } from "./components/template-items-dialog";
 
@@ -148,9 +148,11 @@ function TemplatesContent() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Templates", value: formatNumber(templates.length), hint: "All checklist templates", icon: <ClipboardTextIcon />, loading, unavailable },
-          { label: "Active", value: formatNumber(active.length), hint: "Used for new inspections", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, ""), label: "Templates", value: formatNumber(templates.length), hint: "All checklist templates", icon: <ClipboardTextIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "active"), label: "Active", value: formatNumber(active.length), hint: "Used for new inspections", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
           {
+            onClick: () => setState({ scope: "global", status: "" }),
+            active: state.scope === "global",
             label: "Global default",
             value: globalActive ? "Active" : "None",
             hint: globalActive ? "Fallback for every category" : "Categories without a template cannot be inspected",
@@ -160,6 +162,8 @@ function TemplatesContent() {
             unavailable,
           },
           {
+            onClick: () => setState({ scope: "category", status: "active" }),
+            active: state.scope === "category" && state.status === "active",
             label: "Category templates",
             value: formatNumber(active.filter((t) => t.categoryId !== null).length),
             hint: "Active category-specific templates",

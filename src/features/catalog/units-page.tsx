@@ -19,7 +19,7 @@ import { formatDateTime, formatNumber, humanize } from "@/lib/utils/format";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { catalogKeys, useUnitsQuery } from "./lib/queries";
 import { useCatalogMutation } from "./lib/use-catalog-mutation";
-import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue } from "./components/shared";
+import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue, statusCard } from "./components/shared";
 import { UnitFormDialog } from "./components/unit-form-dialog";
 
 function UnitsContent() {
@@ -116,9 +116,9 @@ function UnitsContent() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Units", value: formatNumber(units.length), hint: "All units of measure", icon: <RulerIcon />, loading, unavailable },
-          { label: "Active", value: formatNumber(active), hint: "Assignable to categories", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
-          { label: "Inactive", value: formatNumber(units.length - active), hint: "Not assignable", icon: <ProhibitIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, ""), label: "Units", value: formatNumber(units.length), hint: "All units of measure", icon: <RulerIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "active"), label: "Active", value: formatNumber(active), hint: "Assignable to categories", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "inactive"), label: "Inactive", value: formatNumber(units.length - active), hint: "Not assignable", icon: <ProhibitIcon />, loading, unavailable },
           { label: "Unit types used", value: `${formatNumber(typesInUse)} / ${UNIT_TYPES.length}`, hint: "Distinct unit types", icon: <ShapesIcon />, loading, unavailable },
         ]}
       />

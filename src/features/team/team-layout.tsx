@@ -33,11 +33,14 @@ export default function TeamLayout() {
 
   const list = users.data ?? [];
   const usersUnavailable = !canUsers ? "Requires platform-users.view" : users.error ? "Unavailable" : undefined;
+  const here = location.pathname + location.search;
   const stats: StatItem[] = [
-    { label: "Platform users", value: formatNumber(list.length), hint: "Users with platform access", icon: <UsersThreeIcon />, loading: users.isLoading, unavailable: usersUnavailable },
-    { label: "Enabled", value: formatNumber(list.filter((u) => u.isEnabled).length), hint: "Can use the admin console", hintTone: "success", icon: <UserCheckIcon />, loading: users.isLoading, unavailable: usersUnavailable },
-    { label: "Disabled", value: formatNumber(list.filter((u) => !u.isEnabled).length), hint: "Platform access revoked", icon: <UserMinusIcon />, loading: users.isLoading, unavailable: usersUnavailable },
+    { to: "/team/users", label: "Platform users", value: formatNumber(list.length), hint: "Users with platform access", icon: <UsersThreeIcon />, loading: users.isLoading, unavailable: usersUnavailable },
+    { to: "/team/users?status=enabled", active: here === "/team/users?status=enabled", label: "Enabled", value: formatNumber(list.filter((u) => u.isEnabled).length), hint: "Can use the admin console", hintTone: "success", icon: <UserCheckIcon />, loading: users.isLoading, unavailable: usersUnavailable },
+    { to: "/team/users?status=disabled", active: here === "/team/users?status=disabled", label: "Disabled", value: formatNumber(list.filter((u) => !u.isEnabled).length), hint: "Platform access revoked", icon: <UserMinusIcon />, loading: users.isLoading, unavailable: usersUnavailable },
     {
+      to: "/team/invitations?status=Pending",
+      active: here === "/team/invitations?status=Pending",
       label: "Pending invitations",
       value: formatNumber(pending.data?.length),
       hint: "Awaiting acceptance",

@@ -18,7 +18,7 @@ import { formatNumber } from "@/lib/utils/format";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { catalogKeys, useConditionsQuery, useGradesQuery } from "./lib/queries";
 import { useCatalogMutation } from "./lib/use-catalog-mutation";
-import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue } from "./components/shared";
+import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue, statusCard } from "./components/shared";
 import { ConditionGradeFormDialog } from "./components/condition-grade-form-dialog";
 import { ConditionGradesDialog } from "./components/condition-grades-dialog";
 
@@ -119,10 +119,11 @@ function ConditionsContent() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Conditions", value: formatNumber(conditions.length), hint: "All conditions", icon: <SealIcon />, loading, unavailable },
-          { label: "Active", value: formatNumber(active), hint: "Assignable to categories", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
-          { label: "Inactive", value: formatNumber(conditions.length - active), hint: "Not assignable", icon: <ProhibitIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, ""), label: "Conditions", value: formatNumber(conditions.length), hint: "All conditions", icon: <SealIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "active"), label: "Active", value: formatNumber(active), hint: "Assignable to categories", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "inactive"), label: "Inactive", value: formatNumber(conditions.length - active), hint: "Not assignable", icon: <ProhibitIcon />, loading, unavailable },
           {
+            to: "/catalog/grades?status=active",
             label: "Active grades",
             value: formatNumber(gradesQuery.data?.filter((g) => g.isActive).length),
             hint: "Grades available for mapping",

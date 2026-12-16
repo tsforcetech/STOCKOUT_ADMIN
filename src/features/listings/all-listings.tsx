@@ -283,10 +283,10 @@ export function AllListings() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "All listings", hint: "Every seller, every state", icon: <PackageIcon />, ...stat(total) },
-          { label: "Ready to publish", hint: "Approved, waiting for an admin", icon: <RocketLaunchIcon />, ...stat(ready) },
-          { label: "Under review", hint: "Submitted by sellers", icon: <ClockIcon />, ...stat(review) },
-          { label: "Published", hint: "Live on the marketplace", icon: <StorefrontIcon />, ...stat(live) },
+          { onClick: () => setState({ view: "all" }, { resetPage: true }), active: false, label: "All listings", hint: "Every seller, every state", icon: <PackageIcon />, ...stat(total) },
+          { onClick: () => setState({ view: "ready" }, { resetPage: true }), active: view.key === "ready", label: "Ready to publish", hint: "Approved, waiting for an admin", icon: <RocketLaunchIcon />, ...stat(ready) },
+          { onClick: () => setState({ view: "review" }, { resetPage: true }), active: view.key === "review", label: "Under review", hint: "Submitted by sellers", icon: <ClockIcon />, ...stat(review) },
+          { onClick: () => setState({ view: "published" }, { resetPage: true }), active: view.key === "published", label: "Published", hint: "Live on the marketplace", icon: <StorefrontIcon />, ...stat(live) },
         ]}
       />
       <SectionCard>

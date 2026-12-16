@@ -26,10 +26,11 @@ import { formatDateTime, formatNumber, humanize } from "@/lib/utils/format";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { catalogKeys, useAttributesQuery } from "./lib/queries";
 import { useCatalogMutation } from "./lib/use-catalog-mutation";
-import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue } from "./components/shared";
+import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue, statusCard } from "./components/shared";
 import { AttributeFormDialog } from "./components/attribute-form-dialog";
 import { AttributeOptionsDialog } from "./components/attribute-options-dialog";
 
+const OPTIONS_TYPES = "with-options";
 const isSelectType = (t: AttributeDataType) => (ATTRIBUTE_OPTION_DATA_TYPES as readonly string[]).includes(t);
 
 function constraintSummary(a: AdminAttributeDefinitionResponse): string {
@@ -57,7 +58,7 @@ function AttributesContent() {
   const filtered = React.useMemo(() => {
     const q = state.q.trim().toLowerCase();
     return attributes.filter(
-      (a) => matchesStatus(a.isActive, state.status) && (!state.type || a.dataType === state.type) && (!q || a.name.toLowerCase().includes(q) || a.code.toLowerCase().includes(q)),
+      (a) => matchesStatus(a.isActive, state.status) && (!state.type || (state.type === OPTIONS_TYPES ? isSelectType(a.dataType) : a.dataType === state.type)) && (!q || a.name.toLowerCase().includes(q) || a.code.toLowerCase().includes(q)),
     );
   }, [attributes, state.q, state.status, state.type]);
 
@@ -154,10 +155,12 @@ function AttributesContent() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Attributes", value: formatNumber(attributes.length), hint: "All attribute definitions", icon: <SlidersHorizontalIcon />, loading, unavailable },
-          { label: "Active", value: formatNumber(active), hint: "Assignable to categories", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
-          { label: "Inactive", value: formatNumber(attributes.length - active), hint: "Deactivated definitions", icon: <ProhibitIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, ""), label: "Attributes", value: formatNumber(attributes.length), hint: "All attribute definitions", icon: <SlidersHorizontalIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "active"), label: "Active", value: formatNumber(active), hint: "Assignable to categories", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "inactive"), label: "Inactive", value: formatNumber(attributes.length - active), hint: "Deactivated definitions", icon: <ProhibitIcon />, loading, unavailable },
           {
+            onClick: () => setState({ type: OPTIONS_TYPES }),
+            active: state.type === OPTIONS_TYPES,
             label: "Select attributes",
             value: formatNumber(attributes.filter((a) => isSelectType(a.dataType)).length),
             hint: "Single/multi-select with options",
@@ -174,6 +177,7 @@ function AttributesContent() {
             <>
               <NativeSelect className="h-[38px] w-44" value={state.type} onChange={(e) => setState({ type: e.target.value })} aria-label="Data type">
                 <option value="">All data types</option>
+                <option value={OPTIONS_TYPES}>Any select (with options)</option>
                 {ATTRIBUTE_DATA_TYPES.map((t) => (
                   <option key={t} value={t}>
                     {humanize(t)}

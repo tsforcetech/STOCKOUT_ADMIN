@@ -27,6 +27,7 @@ const TABS = [
   { value: "onboarding", label: "Onboarding" },
   { value: "verified", label: "Verified" },
   { value: "rejected", label: "Rejected" },
+  { value: "unverified", label: "Not submitted" },
   { value: "suspended", label: "Suspended" },
 ] as const;
 
@@ -44,6 +45,8 @@ function matchesTab(s: MarketplaceSellerDto, tab: TabValue): boolean {
       return s.verificationStatus === "REJECTED";
     case "suspended":
       return s.status === "SUSPENDED";
+    case "unverified":
+      return s.verificationStatus === "UNVERIFIED";
     default:
       return true;
   }
@@ -60,6 +63,13 @@ function SellersContent() {
   const { act, allowed } = review;
   const [state, setState] = useUrlState({ tab: "all", q: "", type: "", open: "" });
   const [selection, setSelection] = React.useState<RowSelectionState>({});
+  const tabCard = (tab: TabValue) => ({
+    onClick: () => {
+      setSelection({});
+      setState({ tab });
+    },
+    active: tab !== "all" && state.tab === tab,
+  });
   const query = useSellersQuery();
   const sellers = React.useMemo(() => query.data ?? [], [query.data]);
   // ?open=<sellerId> (from a notification): open that seller's review once the list is in.
@@ -161,10 +171,10 @@ function SellersContent() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Sellers", value: formatNumber(sellers.length), hint: "All registered sellers", icon: <StorefrontIcon />, loading, unavailable: query.error ? "Unavailable" : undefined },
-          { label: "Verified", value: count((s) => s.verificationStatus === "VERIFIED"), hint: "KYC approved", hintTone: "success", icon: <SealCheckIcon />, loading, unavailable: query.error ? "Unavailable" : undefined },
-          { label: "Pending KYC", value: count(canReview), hint: "Awaiting review", icon: <HourglassIcon />, loading, unavailable: query.error ? "Unavailable" : undefined },
-          { label: "Suspended", value: count((s) => s.status === "SUSPENDED"), hint: "Restricted from selling", icon: <WarningCircleIcon />, loading, unavailable: query.error ? "Unavailable" : undefined },
+          { ...tabCard("all"), label: "Sellers", value: formatNumber(sellers.length), hint: "All registered sellers", icon: <StorefrontIcon />, loading, unavailable: query.error ? "Unavailable" : undefined },
+          { ...tabCard("verified"), label: "Verified", value: count((s) => s.verificationStatus === "VERIFIED"), hint: "KYC approved", hintTone: "success", icon: <SealCheckIcon />, loading, unavailable: query.error ? "Unavailable" : undefined },
+          { ...tabCard("pending"), label: "Pending KYC", value: count(canReview), hint: "Awaiting review", icon: <HourglassIcon />, loading, unavailable: query.error ? "Unavailable" : undefined },
+          { ...tabCard("suspended"), label: "Suspended", value: count((s) => s.status === "SUSPENDED"), hint: "Restricted from selling", icon: <WarningCircleIcon />, loading, unavailable: query.error ? "Unavailable" : undefined },
         ]}
       />
       <SectionCard>

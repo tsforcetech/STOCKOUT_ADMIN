@@ -68,7 +68,8 @@ async function openPdf(id: string, number: string, mode: "view" | "download") {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-function Summary() {
+function Summary({ type, status, pick }: { type: string; status: string; pick: (patch: { documentType?: string; documentStatus?: string }) => void }) {
+  const card = (documentType: string) => ({ onClick: () => pick({ documentType, documentStatus: "" }), active: type === documentType });
   const q = useQuery({ queryKey: adminInvoiceKeys.summary, queryFn: ({ signal }) => adminInvoicesService.summary(signal) });
   const s = q.data;
   const aed = (v: number | undefined) => (v == null ? "—" : formatMoney(v, "AED"));
@@ -87,10 +88,12 @@ function Summary() {
       )}
       <StatCards
         items={[
-          { label: "Seller materials (net)", value: aed(s?.sellerMaterialNetTotal), hint: `Seller VAT ${aed(s?.sellerMaterialVatTotal)}`, loading: q.isLoading, icon: <ReceiptIcon /> },
-          { label: "StockOut delivery revenue", value: aed(s?.stockoutDeliveryRevenueTotal), hint: `VAT ${aed(s?.stockoutDeliveryVatTotal)}`, loading: q.isLoading, icon: <ReceiptIcon /> },
-          { label: "StockOut service charges", value: aed(s?.stockoutServiceRevenueTotal), hint: `VAT ${aed(s?.stockoutServiceVatTotal)}`, loading: q.isLoading, icon: <ReceiptIcon /> },
+          { ...card("SELLER_MATERIALS_TAX_INVOICE"), label: "Seller materials (net)", value: aed(s?.sellerMaterialNetTotal), hint: `Seller VAT ${aed(s?.sellerMaterialVatTotal)}`, loading: q.isLoading, icon: <ReceiptIcon /> },
+          { ...card("STOCKOUT_DELIVERY_TAX_INVOICE"), label: "StockOut delivery revenue", value: aed(s?.stockoutDeliveryRevenueTotal), hint: `VAT ${aed(s?.stockoutDeliveryVatTotal)}`, loading: q.isLoading, icon: <ReceiptIcon /> },
+          { ...card("STOCKOUT_SERVICE_CHARGE_INVOICE"), label: "StockOut service charges", value: aed(s?.stockoutServiceRevenueTotal), hint: `VAT ${aed(s?.stockoutServiceVatTotal)}`, loading: q.isLoading, icon: <ReceiptIcon /> },
           {
+            onClick: () => pick({ documentType: "", documentStatus: "UNDER_RECONCILIATION" }),
+            active: status === "UNDER_RECONCILIATION",
             label: "Needs attention",
             value: n(blocked + (s?.pdfGenerationPendingOrFailed ?? 0) + (s?.reconciliationExceptions ?? 0)),
             hint: `${n(s?.pendingObligations)} waiting to be issued`,
@@ -102,7 +105,23 @@ function Summary() {
       />
       {s && (
         <p className="text-xs text-muted-foreground">
-          Issued: {n(s.materialTaxInvoicesIssued)} seller tax · {n(s.commercialInvoicesIssued)} seller commercial · {n(s.deliveryInvoicesIssued)} delivery · {n(s.serviceChargeInvoicesIssued)} service charge · {n(s.creditNotesIssued)} credit notes
+          Issued:{" "}
+          {(
+            [
+              [s.materialTaxInvoicesIssued, "seller tax", "SELLER_MATERIALS_TAX_INVOICE"],
+              [s.commercialInvoicesIssued, "seller commercial", "SELLER_MATERIALS_COMMERCIAL_INVOICE"],
+              [s.deliveryInvoicesIssued, "delivery", "STOCKOUT_DELIVERY_TAX_INVOICE"],
+              [s.serviceChargeInvoicesIssued, "service charge", "STOCKOUT_SERVICE_CHARGE_INVOICE"],
+              [s.creditNotesIssued, "credit notes", "MATERIALS_CREDIT_NOTE"],
+            ] as const
+          ).map(([count, label, documentType], i) => (
+            <React.Fragment key={documentType}>
+              {i > 0 && " · "}
+              <button type="button" className="underline-offset-2 hover:text-foreground hover:underline" onClick={() => pick({ documentType, documentStatus: "" })}>
+                {n(count)} {label}
+              </button>
+            </React.Fragment>
+          ))}
           {blocked > 0 && <span className="text-danger"> · {n(s.blockedMissingIssuerIdentity)} blocked by missing StockOut tax details, {n(s.blockedMissingRecipientData)} by missing buyer/seller details</span>}
         </p>
       )}
@@ -264,7 +283,7 @@ export default function InvoicesPage() {
     <>
       <PageHeader eyebrow="StockOut administration" title="Invoices" description="Seller invoices, StockOut delivery and service charge invoices, and credit notes. Seller VAT and StockOut VAT are kept apart." />
       <div className="space-y-4">
-        <Summary />
+        <Summary type={state.documentType} status={state.documentStatus} pick={(patch) => setState(patch, { resetPage: true })} />
         <SectionCard>
           <Toolbar
             left={<SearchInput value={state.invoiceNumber} onChange={(invoiceNumber) => setState({ invoiceNumber }, { resetPage: true })} placeholder="Invoice number…" />}

@@ -51,6 +51,25 @@ describe("SellersPage", () => {
     expect(screen.queryByRole("button", { name: "Approve KYC" })).not.toBeInTheDocument();
   });
 
+  it("filters the list when a summary card is clicked", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    mockFetch([
+      ...sessionRoutes(["sellers.view"]),
+      {
+        method: "GET",
+        path: "/api/v1/admin/marketplace/sellers",
+        respond: () => ({ body: { success: true, data: [seller({}), seller({ sellerId: "22222222-2222-2222-2222-222222222222", displayName: "Gulf MEP Supplies", verificationStatus: "VERIFIED", onboardingStatus: "COMPLETED" })] } }),
+      },
+    ]);
+    renderWithApp(routes, "/sellers");
+    expect(await screen.findByText("Al Noor Building Materials")).toBeInTheDocument();
+    const verified = screen.getAllByTestId("stat-card").find((c) => within(c).queryByText("Verified"));
+    await userEvent.click(verified!);
+    await waitFor(() => expect(screen.queryByText("Al Noor Building Materials")).not.toBeInTheDocument());
+    expect(screen.getByText("Gulf MEP Supplies")).toBeInTheDocument();
+    expect(verified).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("approves a pending seller with the row version and refreshes", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     let approved = false;

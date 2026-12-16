@@ -228,8 +228,10 @@ export default function OrdersPage() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Placed today", value: formatNumber(sm?.ordersPlacedToday), icon: <PackageIcon />, loading, unavailable, hint: `${formatNumber(sm?.totalOrdersInPeriod)} ${periodLabel}` },
+          { onClick: () => set({ range: "today", status: "", payment: "", from: "", to: "" }, { resetPage: true }), active: s.range === "today" && !s.status && !s.payment, label: "Placed today", value: formatNumber(sm?.ordersPlacedToday), icon: <PackageIcon />, loading, unavailable, hint: `${formatNumber(sm?.totalOrdersInPeriod)} ${periodLabel}` },
           {
+            onClick: () => set({ status: "PENDING_CONFIRMATION", payment: "" }, { resetPage: true }),
+            active: s.status === "PENDING_CONFIRMATION",
             label: "Awaiting seller confirmation",
             value: formatNumber(sm?.awaitingSellerConfirmation),
             icon: <ClockIcon />,
@@ -238,8 +240,10 @@ export default function OrdersPage() {
             hint: sm?.sellerConfirmationOverdue ? `${formatNumber(sm.sellerConfirmationOverdue)} overdue` : "None overdue",
             hintTone: sm?.sellerConfirmationOverdue ? "danger" : "muted",
           },
-          { label: "In fulfilment", value: formatNumber(sm?.inFulfillment), icon: <CheckCircleIcon />, loading, unavailable, hint: `${formatNumber(sm?.completedOrders)} completed · ${formatNumber(sm?.cancelledOrders)} cancelled` },
+          { onClick: () => set({ status: "IN_FULFILLMENT", payment: "" }, { resetPage: true }), active: s.status === "IN_FULFILLMENT", label: "In fulfilment", value: formatNumber(sm?.inFulfillment), icon: <CheckCircleIcon />, loading, unavailable, hint: `${formatNumber(sm?.completedOrders)} completed · ${formatNumber(sm?.cancelledOrders)} cancelled` },
           {
+            onClick: () => set({ status: "", payment: "RECONCILIATION_REQUIRED" }, { resetPage: true }),
+            active: s.payment === "RECONCILIATION_REQUIRED",
             label: "Payments needing review",
             value: formatNumber(sm?.paymentReconciliationRequired),
             icon: <WarningIcon />,

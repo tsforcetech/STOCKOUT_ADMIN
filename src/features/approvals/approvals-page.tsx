@@ -224,7 +224,7 @@ export default function ApprovalsPage() {
   const canListings = can(P.CATALOG_LISTINGS_REVIEW);
   const canSellers = can(P.SELLERS_VIEW);
   const canInspections = can(P.INSPECTIONS_VIEW);
-  const [state, setState] = useUrlState({ tab: canListings ? "listings" : canSellers ? "kyc" : "inspections" });
+  const [state, setState] = useUrlState({ tab: canListings ? "listings" : canSellers ? "kyc" : "inspections", istatus: "PENDING" });
 
   // Counts: pageSize 1 is enough to read totalCount from the server-paginated queues.
   const listings = useModerationQueueQuery({ page: 1, pageSize: 1 }, canListings);
@@ -243,10 +243,10 @@ export default function ApprovalsPage() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Listings awaiting review", hint: "Submitted versions under review", icon: <PackageIcon />, ...stat(canListings, listings, listings.data?.totalCount) },
-          { label: "Seller KYC pending", hint: "Submitted for verification", icon: <IdentificationCardIcon />, ...stat(canSellers, sellers, sellers.data?.filter(kycPending).length) },
-          { label: "Inspections pending", hint: "Waiting for an inspector", icon: <HourglassIcon />, ...stat(canInspections, pending, pending.data?.totalCount) },
-          { label: "Inspections in progress", hint: "Being inspected now", icon: <SpinnerGapIcon />, ...stat(canInspections, inProgress, inProgress.data?.totalCount) },
+          { onClick: () => setState({ tab: "listings" }), active: state.tab === "listings", label: "Listings awaiting review", hint: "Submitted versions under review", icon: <PackageIcon />, ...stat(canListings, listings, listings.data?.totalCount) },
+          { onClick: () => setState({ tab: "kyc" }), active: state.tab === "kyc", label: "Seller KYC pending", hint: "Submitted for verification", icon: <IdentificationCardIcon />, ...stat(canSellers, sellers, sellers.data?.filter(kycPending).length) },
+          { onClick: () => setState({ tab: "inspections", istatus: "PENDING" }), active: state.tab === "inspections" && state.istatus === "PENDING", label: "Inspections pending", hint: "Waiting for an inspector", icon: <HourglassIcon />, ...stat(canInspections, pending, pending.data?.totalCount) },
+          { onClick: () => setState({ tab: "inspections", istatus: "IN_PROGRESS" }), active: state.tab === "inspections" && state.istatus === "IN_PROGRESS", label: "Inspections in progress", hint: "Being inspected now", icon: <SpinnerGapIcon />, ...stat(canInspections, inProgress, inProgress.data?.totalCount) },
         ]}
       />
       <SectionCard>

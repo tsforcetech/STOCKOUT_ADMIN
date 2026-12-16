@@ -760,6 +760,7 @@ export default function PaymentsPage() {
             className="mb-4"
             items={[
               {
+                to: "/orders/payments?status=AUTHORIZED",
                 label: "Card holds waiting",
                 value: formatNumber(t.held.length),
                 icon: <CreditCardIcon />,
@@ -771,6 +772,7 @@ export default function PaymentsPage() {
                 )} held, not charged yet`,
               },
               {
+                to: "/orders?payment=CAPTURED&range=",
                 label: "Charged",
                 value: formatNumber(t.captured.length),
                 icon: <CheckCircleIcon />,
@@ -782,6 +784,7 @@ export default function PaymentsPage() {
                 )} captured`,
               },
               {
+                to: "/orders/payments?status=RECONCILIATION_REQUIRED",
                 label: "Need attention",
                 value: formatNumber(t.attention.length),
                 icon: <WarningIcon />,
@@ -793,6 +796,7 @@ export default function PaymentsPage() {
                 hintTone: t.attention.length ? "danger" : "muted",
               },
               {
+                to: "/orders/payments?status=",
                 label: "Checkouts not completed",
                 value: formatNumber(t.noOrder.length),
                 icon: <ClockIcon />,

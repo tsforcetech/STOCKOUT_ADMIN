@@ -156,6 +156,7 @@ export default function DashboardPage() {
         className="mb-6"
         items={[
           {
+            to: "/listings?tab=queue",
             label: "Listings awaiting review",
             value: formatNumber(moderation.data?.totalCount),
             hint: "Moderation queue",
@@ -164,6 +165,7 @@ export default function DashboardPage() {
             unavailable: !canListings ? "No access" : moderation.error ? "Unavailable" : undefined,
           },
           {
+            to: "/sellers?tab=pending",
             label: "Seller KYC pending",
             value: formatNumber(pendingKyc.length),
             hint: `${formatNumber(sellerList.length)} sellers in total`,
@@ -172,6 +174,7 @@ export default function DashboardPage() {
             unavailable: !canSellers ? "No access" : sellers.error ? "Unavailable" : undefined,
           },
           {
+            to: "/approvals?tab=inspections",
             label: "Open inspections",
             value: formatNumber(openInspections),
             hint: `${formatNumber(inspectionByStatus.IN_PROGRESS ?? 0)} in progress`,
@@ -180,6 +183,7 @@ export default function DashboardPage() {
             unavailable: !canInspections ? "No access" : inspectionsError ? "Unavailable" : undefined,
           },
           {
+            to: "/team/users",
             label: "Platform users",
             value: formatNumber(users.data?.length),
             hint: `${formatNumber(users.data?.filter((u) => !u.isEnabled).length ?? 0)} disabled`,
@@ -235,7 +239,7 @@ export default function DashboardPage() {
                 data={[
                   { key: "VERIFIED", label: "Verified", value: sellerList.filter((s) => s.verificationStatus === "VERIFIED").length, icon: <SealCheckIcon />, onSelect: () => navigate("/sellers?tab=verified") },
                   { key: "PENDING", label: "Pending review", value: sellerList.filter((s) => s.verificationStatus === "PENDING").length, icon: <HourglassIcon />, onSelect: () => navigate("/sellers?tab=pending") },
-                  { key: "UNVERIFIED", label: "Not submitted", value: sellerList.filter((s) => s.verificationStatus === "UNVERIFIED").length, icon: <QuestionIcon /> },
+                  { key: "UNVERIFIED", label: "Not submitted", value: sellerList.filter((s) => s.verificationStatus === "UNVERIFIED").length, icon: <QuestionIcon />, onSelect: () => navigate("/sellers?tab=unverified") },
                   { key: "REJECTED", label: "Rejected", value: sellerList.filter((s) => s.verificationStatus === "REJECTED").length, icon: <XCircleIcon />, onSelect: () => navigate("/sellers?tab=rejected") },
                 ]}
               />

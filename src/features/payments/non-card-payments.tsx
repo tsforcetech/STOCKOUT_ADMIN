@@ -213,6 +213,8 @@ export function NonCardPayments({
       <StatCards
         items={[
           {
+            onClick: () => set({ method: "BANK_TRANSFER", status: "AWAITING_TRANSFER", page: 1 }),
+            active: state.status === "AWAITING_TRANSFER",
             label: "Awaiting bank transfer",
             value: formatNumber(sm?.awaitingBankTransferCount),
             icon: <BankIcon />,
@@ -223,6 +225,8 @@ export function NonCardPayments({
               : undefined,
           },
           {
+            onClick: () => set({ method: "CHEQUE", status: "AWAITING_CHEQUE", page: 1 }),
+            active: state.status === "AWAITING_CHEQUE",
             label: "Awaiting cheque",
             value: formatNumber(sm?.awaitingChequeCount),
             icon: <FileTextIcon />,
@@ -231,6 +235,8 @@ export function NonCardPayments({
             hint: sm ? formatMoney(sm.awaitingChequeAmount, "AED") : undefined,
           },
           {
+            onClick: () => set({ method: "", status: "EVIDENCE_SUBMITTED", page: 1 }),
+            active: state.status === "EVIDENCE_SUBMITTED",
             label: "Evidence to review",
             value: formatNumber(sm?.evidenceSubmittedCount),
             icon: <ClockIcon />,
@@ -241,6 +247,8 @@ export function NonCardPayments({
               : undefined,
           },
           {
+            onClick: () => set({ method: "", status: "RECONCILIATION_REQUIRED", page: 1 }),
+            active: state.status === "RECONCILIATION_REQUIRED",
             label: "Need reconciliation",
             value: formatNumber(sm?.reconciliationRequiredCount),
             icon: <WarningIcon />,

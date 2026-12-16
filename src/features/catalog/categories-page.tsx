@@ -194,6 +194,7 @@ function CategoriesContent() {
         className="mb-4"
         items={[
           {
+            onClick: () => setState({ status: "", parent: "" }),
             label: "Categories",
             value: formatNumber(all.length),
             hint: `${formatNumber(all.filter((c) => !c.parentCategoryId).length)} top level`,
@@ -202,6 +203,8 @@ function CategoriesContent() {
             unavailable: allUnavailable,
           },
           {
+            onClick: () => setState({ status: "active" }),
+            active: state.status === "active",
             label: "Active categories",
             value: formatNumber(all.filter((c) => c.isActive).length),
             hint: "Available for listings",
@@ -211,6 +214,7 @@ function CategoriesContent() {
             unavailable: allUnavailable,
           },
           {
+            to: "/catalog/attributes?status=active",
             label: "Attributes",
             value: formatNumber(attributesQuery.data?.filter((a) => a.isActive).length),
             hint: `${formatNumber(attributesQuery.data?.length)} defined in total`,
@@ -219,6 +223,7 @@ function CategoriesContent() {
             unavailable: statUnavailable(canAttributes, attributesQuery.error),
           },
           {
+            to: "/catalog/templates?status=active",
             label: "Active templates",
             value: formatNumber(activeTemplates),
             hint: "Inspection checklists in use",

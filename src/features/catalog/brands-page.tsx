@@ -18,12 +18,12 @@ import { formatDateTime, formatNumber } from "@/lib/utils/format";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { catalogKeys, useBrandsQuery } from "./lib/queries";
 import { useCatalogMutation } from "./lib/use-catalog-mutation";
-import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue } from "./components/shared";
+import { CreateButton, EntityRowActions, StatusFilter, ToggleActiveDialog, matchesStatus, statUnavailable, statusValue, statusCard } from "./components/shared";
 import { BrandFormDialog } from "./components/brand-form-dialog";
 
 function BrandsContent() {
   const { can } = useAccess();
-  const [state, setState] = useUrlState({ q: "", status: "" });
+  const [state, setState] = useUrlState({ q: "", status: "", described: "" });
   const query = useBrandsQuery();
   const brands = React.useMemo(() => query.data ?? [], [query.data]);
   const [form, setForm] = React.useState<{ id: string | null } | null>(null);
@@ -35,9 +35,9 @@ function BrandsContent() {
   const filtered = React.useMemo(() => {
     const q = state.q.trim().toLowerCase();
     return brands.filter(
-      (b) => matchesStatus(b.isActive, state.status) && (!q || b.name.toLowerCase().includes(q) || b.code.toLowerCase().includes(q) || (b.description ?? "").toLowerCase().includes(q)),
+      (b) => matchesStatus(b.isActive, state.status) && (!state.described || Boolean(b.description)) && (!q || b.name.toLowerCase().includes(q) || b.code.toLowerCase().includes(q) || (b.description ?? "").toLowerCase().includes(q)),
     );
-  }, [brands, state.q, state.status]);
+  }, [brands, state.q, state.status, state.described]);
 
   const toggle = useCatalogMutation({
     mutationFn: (b: BrandResponse) => (b.isActive ? catalogService.deactivateBrand(b.brandId, b.version) : catalogService.reactivateBrand(b.brandId, b.version)),
@@ -113,10 +113,12 @@ function BrandsContent() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Brands", value: formatNumber(brands.length), hint: "All brands", icon: <TagSimpleIcon />, loading, unavailable },
-          { label: "Active", value: formatNumber(active), hint: "Available to sellers", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
-          { label: "Inactive", value: formatNumber(brands.length - active), hint: "Hidden from new listings", icon: <ProhibitIcon />, loading, unavailable },
+          { onClick: () => setState({ status: "", described: "" }), label: "Brands", value: formatNumber(brands.length), hint: "All brands", icon: <TagSimpleIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "active"), label: "Active", value: formatNumber(active), hint: "Available to sellers", hintTone: "success", icon: <CheckCircleIcon />, loading, unavailable },
+          { ...statusCard(state.status, setState, "inactive"), label: "Inactive", value: formatNumber(brands.length - active), hint: "Hidden from new listings", icon: <ProhibitIcon />, loading, unavailable },
           {
+            onClick: () => setState({ described: state.described ? "" : "1" }),
+            active: Boolean(state.described),
             label: "With description",
             value: formatNumber(brands.filter((b) => Boolean(b.description)).length),
             hint: "Brands with a description",

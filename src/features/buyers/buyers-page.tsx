@@ -56,6 +56,7 @@ const ID_LABEL: Record<string, string> = { EMIRATES_ID: "Emirates ID", PASSPORT:
 function BuyersContent() {
   const review = useBuyerReview();
   const [state, setState] = useUrlState({ tab: "review", q: "", open: "" });
+  const tabCard = (tab: TabValue) => ({ onClick: () => setState({ tab }), active: state.tab === tab });
   const query = useQuery({ queryKey: buyersKeys.all, queryFn: ({ signal }) => buyersService.list(signal) });
   const buyers = React.useMemo(() => query.data ?? [], [query.data]);
   // ?open=<buyerId> (from a notification): open that buyer's review.
@@ -177,8 +178,9 @@ function BuyersContent() {
       <StatCards
         className="mb-4"
         items={[
-          { label: "Buyers", value: formatNumber(buyers.length), hint: "Buyer profiles", icon: <ShoppingCartIcon />, loading, unavailable },
+          { ...tabCard("all"), label: "Buyers", value: formatNumber(buyers.length), hint: "Buyer profiles", icon: <ShoppingCartIcon />, loading, unavailable },
           {
+            ...tabCard("review"),
             label: "Awaiting review",
             value: count((b) => matchesTab(b, "review")),
             hint: buyers.some((b) => b.isOverdue && matchesTab(b, "review")) ? `${buyers.filter((b) => b.isOverdue && matchesTab(b, "review")).length} overdue` : "Target: 2 UAE business days",
@@ -187,8 +189,8 @@ function BuyersContent() {
             loading,
             unavailable,
           },
-          { label: "Verified", value: count((b) => matchesTab(b, "verified")), hint: "Can purchase", hintTone: "success", icon: <SealCheckIcon />, loading, unavailable },
-          { label: "Re-verification", value: count((b) => b.requiresReverification), hint: "Previously verified, must resubmit", icon: <ArrowsClockwiseIcon />, loading, unavailable },
+          { ...tabCard("verified"), label: "Verified", value: count((b) => matchesTab(b, "verified")), hint: "Can purchase", hintTone: "success", icon: <SealCheckIcon />, loading, unavailable },
+          { ...tabCard("reverify"), label: "Re-verification", value: count((b) => b.requiresReverification), hint: "Previously verified, must resubmit", icon: <ArrowsClockwiseIcon />, loading, unavailable },
         ]}
       />
       <SectionCard>

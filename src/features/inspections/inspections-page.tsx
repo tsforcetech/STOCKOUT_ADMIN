@@ -276,24 +276,32 @@ function InspectionsContent() {
         className="mb-4"
         items={[
           {
+            onClick: () => setState({ status: "PENDING" }, { resetPage: true }),
+            active: state.status === "PENDING",
             label: "Pending",
             hint: "Waiting for an inspector",
             icon: <HourglassIcon />,
             ...pending,
           },
           {
+            onClick: () => setState({ status: "ASSIGNED" }, { resetPage: true }),
+            active: state.status === "ASSIGNED",
             label: "Assigned",
             hint: "Inspector assigned, not started",
             icon: <UserCheckIcon />,
             ...assigned,
           },
           {
+            onClick: () => setState({ status: "IN_PROGRESS" }, { resetPage: true }),
+            active: state.status === "IN_PROGRESS",
             label: "In progress",
             hint: "Being inspected",
             icon: <SpinnerGapIcon />,
             ...inProgress,
           },
           {
+            onClick: () => setState({ status: "COMPLETED" }, { resetPage: true }),
+            active: state.status === "COMPLETED",
             label: "Completed",
             hint: "All results",
             icon: <CheckCircleIcon />,
