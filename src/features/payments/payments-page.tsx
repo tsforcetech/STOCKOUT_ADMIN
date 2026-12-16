@@ -24,6 +24,7 @@ import { DataTable } from "@/components/tables/data-table";
 import { SearchInput } from "@/components/tables/table-toolbar";
 import { FormField } from "@/components/forms/form-field";
 import { Button } from "@/components/ui/button";
+import { Dialog, SheetContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/misc";
 import { Input, Textarea } from "@/components/ui/input";
 import { ErrorState } from "@/components/feedback/states";
@@ -517,7 +518,11 @@ export function BuyerCell({
 }: {
   o: Pick<
     AdminOrderListItemDto,
-    "buyerDisplayName" | "buyerEmail" | "buyerUserId" | "buyerAccountType" | "buyerOrganizationId"
+    | "buyerDisplayName"
+    | "buyerEmail"
+    | "buyerUserId"
+    | "buyerAccountType"
+    | "buyerOrganizationId"
   >;
 }) {
   const name = o.buyerDisplayName || o.buyerEmail;
@@ -526,7 +531,11 @@ export function BuyerCell({
       <p className="truncate">
         <BuyerCompany
           orgId={o.buyerOrganizationId}
-          fallback={name || <span className="text-muted-foreground">Name unavailable</span>}
+          fallback={
+            name || (
+              <span className="text-muted-foreground">Name unavailable</span>
+            )
+          }
         />
       </p>
       <p className="text-[11px] text-muted-foreground">
@@ -597,7 +606,6 @@ function usePaymentTotals() {
  */
 export default function PaymentsPage() {
   const [s, set] = useUrlState(DEFAULTS);
-  const detailRef = React.useRef<HTMLDivElement>(null);
   const list = useQuery({
     queryKey: adminOrderKeys.list({
       page: s.page,
@@ -615,11 +623,6 @@ export default function PaymentsPage() {
   const loading = t.q.isLoading;
   const unavailable = t.q.error ? "Payment list unavailable" : undefined;
   const selected = list.data?.items.find((o) => o.orderId === s.order) ?? null;
-
-  React.useEffect(() => {
-    if (isGuid(s.order))
-      detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [s.order]);
 
   const columns = React.useMemo<ColumnDef<AdminOrderListItemDto>[]>(
     () => [
@@ -849,59 +852,81 @@ export default function PaymentsPage() {
             />
           </SectionCard>
 
-          <div ref={detailRef} className="scroll-mt-4">
+          {/* The breakdown opens as a side drawer over the list, so the admin doesn't have to scroll down to it. */}
+          <Dialog
+            open={isGuid(s.order)}
+            onOpenChange={(open) => {
+              if (!open) set({ order: "", subOrder: "" });
+            }}
+          >
             {isGuid(s.order) && (
-              <section aria-label="Order money" className="mt-6 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-heading text-xl font-bold text-foreground">
-                    {selected
-                      ? `${selected.orderNumber} · money breakdown`
-                      : "Order money breakdown"}
-                  </h2>
-                  <div className="flex gap-2">
-                    <Button variant="ghost" size="sm" asChild>
-                      <NavLink to={`/orders/${s.order}`}>Open order</NavLink>
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => set({ order: "", subOrder: "" })}
-                    >
-                      <XIcon /> Close
-                    </Button>
+              <SheetContent
+                side="right"
+                title={
+                  selected
+                    ? `${selected.orderNumber} money breakdown`
+                    : "Order money breakdown"
+                }
+                className="w-[min(64rem,100vw)] max-w-none overflow-y-auto bg-background"
+              >
+                <section
+                  aria-label="Order money"
+                  className="space-y-4 p-4 sm:p-6"
+                >
+                  <div className="sticky top-0 z-10 -mx-4 -mt-4 flex flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-4 py-3 sm:-mx-6 sm:-mt-6 sm:px-6">
+                    <h2 className="font-heading text-xl font-bold text-foreground">
+                      {selected
+                        ? `${selected.orderNumber} · money breakdown`
+                        : "Order money breakdown"}
+                    </h2>
+                    <div className="flex gap-2">
+                      <Button variant="ghost" size="sm" asChild>
+                        <NavLink to={`/orders/${s.order}`}>Open order</NavLink>
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => set({ order: "", subOrder: "" })}
+                      >
+                        <XIcon /> Close
+                      </Button>
+                    </div>
                   </div>
-                </div>
-                <OrderChecks
-                  key={s.order}
-                  orderId={s.order}
-                  payoutFor={s.subOrder}
-                  onPayout={(subOrder) => set({ subOrder })}
-                />
-                {isGuid(s.subOrder) && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm">
-                      <span className="text-muted-foreground">
-                        Payout check as of (optional)
-                      </span>
-                      <Input
-                        type="date"
-                        className="h-9 w-44"
-                        value={s.asOf}
-                        onChange={(e) => set({ asOf: e.target.value })}
-                        aria-label="Evaluate as of date"
+                  <OrderChecks
+                    key={s.order}
+                    orderId={s.order}
+                    payoutFor={s.subOrder}
+                    onPayout={(subOrder) => set({ subOrder })}
+                  />
+                  {isGuid(s.subOrder) && (
+                    <>
+                      <label className="flex items-center gap-2 text-sm">
+                        <span className="text-muted-foreground">
+                          Payout check as of (optional)
+                        </span>
+                        <Input
+                          type="date"
+                          className="h-9 w-44"
+                          value={s.asOf}
+                          onChange={(e) => set({ asOf: e.target.value })}
+                          aria-label="Evaluate as of date"
+                        />
+                      </label>
+                      <SettlementCheck
+                        key={`${s.subOrder}-${s.asOf}`}
+                        subOrderId={s.subOrder}
+                        asOf={s.asOf}
                       />
-                    </label>
-                    <SettlementCheck
-                      key={`${s.subOrder}-${s.asOf}`}
-                      subOrderId={s.subOrder}
-                      asOf={s.asOf}
-                    />
-                    <Rev01RefundCheck orderId={s.order} subOrderId={s.subOrder} />
-                  </>
-                )}
-              </section>
+                      <Rev01RefundCheck
+                        orderId={s.order}
+                        subOrderId={s.subOrder}
+                      />
+                    </>
+                  )}
+                </section>
+              </SheetContent>
             )}
-          </div>
+          </Dialog>
         </>
       )}
     </>
