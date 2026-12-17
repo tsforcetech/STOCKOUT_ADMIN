@@ -135,6 +135,24 @@ describe("Excel listing update sheet", () => {
       expect(planRow(withAttrs, rows[0], lookups, schema)).toEqual({ changes: {}, errors: [] });
     });
 
+    it("old data the listing already has never blocks a row; only edited cells are checked", () => {
+      const NEW = "c0000000-0000-0000-0000-000000000001";
+      const PACKED = "c0000000-0000-0000-0000-000000000099";
+      const TR = "abababab-abab-abab-abab-abababababab";
+      const s3 = [{ ...base, attributeDefinitionId: TR, code: "TR", name: "Cooling capacity (TR)", dataType: "DECIMAL", options: [], decimalPrecision: 3 }] as unknown as Schema;
+      const old = {
+        ...detail,
+        publishedVersion: { ...detail.publishedVersion, conditionId: PACKED, location: { countryCode: "AE", stateOrEmirate: "Dubai", city: null } },
+        attributes: [{ attributeDefinitionId: TR, values: ["2.4990"] }],
+      } as unknown as AdminListingDetailResponse;
+      const lk = { ...lookups, condition: makeLookup([{ id: PACKED, name: "New, In Original Packing" }, { id: NEW, name: "New" }]) };
+      const row = toRow(old, lk, ["Cooling capacity (TR)"], s3);
+      row[col("condition")] = "New";
+      row[COLUMNS.length] = 2.499; // Excel turns "2.4990" into a number
+      const { rows } = parseSheet([[...head, "Detail: Cooling capacity (TR)"], row]);
+      expect(planRow(old, rows[0], lk, s3)).toEqual({ changes: { conditionId: NEW }, errors: [] });
+    });
+
     it("explains an unknown option and a detail the category doesn't have", () => {
       const data = sheet({ Voltage: "230 V" }, ["Voltage"]);
       data[1][COLUMNS.length] = "Chrome";

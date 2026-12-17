@@ -306,6 +306,38 @@ export interface RowPlan {
   errors: string[];
 }
 
+/** Same value as the listing has now: equal text, or equal numbers ("2.4990" and 2.499). */
+function sameCell(before: Cell, after: string): boolean {
+  const a = cellText(before);
+  if (norm(a) === norm(after)) return true;
+  const x = Number(a.replace(/,/g, "")), y = Number(after.replace(/,/g, ""));
+  return a !== "" && after !== "" && Number.isFinite(x) && Number.isFinite(y) && x === y;
+}
+
+/**
+ * Drops every cell the admin didn't edit, so values the listing already has (old data that today's rules would
+ * reject) never block the row. Only edited cells are checked and sent.
+ */
+function onlyEdited(d: AdminListingDetailResponse, row: SheetRow, lookups: Lookups, schema: Schema): SheetRow {
+  const names = Object.keys(row.details ?? {});
+  const now = toRow(d, lookups, names, schema);
+  const values: Partial<Record<Key, string>> = {};
+  COLUMNS.forEach((c, i) => {
+    const v = row.values[c.key];
+    if (v !== undefined && !sameCell(now[i], v)) values[c.key] = v;
+  });
+  // Emirate and city are checked as a pair: when one is edited, the other comes along.
+  if (values.emirate !== undefined || values.city !== undefined) {
+    if (row.values.emirate !== undefined) values.emirate = row.values.emirate;
+    if (row.values.city !== undefined) values.city = row.values.city;
+  }
+  const details: Record<string, string> = {};
+  names.forEach((n, i) => {
+    if (!sameCell(now[COLUMNS.length + i], row.details[n])) details[n] = row.details[n];
+  });
+  return { ...row, values, details };
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Turns one sheet row into the changes for its listing (only what differs from the listing now). */
@@ -313,7 +345,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
  * `schema` = the category details of the listing's category (null when they couldn't be loaded). Detail columns that
  * match no attribute in the catalog at all should be removed from `row.details` by the caller (reported once).
  */
-export function planRow(d: AdminListingDetailResponse, row: SheetRow, lookups: Lookups, schema: Schema | null = []): RowPlan {
+export function planRow(d: AdminListingDetailResponse, sheetRow: SheetRow, lookups: Lookups, schema: Schema | null = []): RowPlan {
+  const row = onlyEdited(d, sheetRow, lookups, schema ?? []);
   const f: Form = { ...initial(d), status: "", reason: "", publish: false };
   const errors: string[] = [];
   const v = row.values;

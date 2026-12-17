@@ -67,7 +67,7 @@ const STATE_LABEL: Record<RowState["kind"], { label: string; tone: "success" | "
   same: { label: "No change", tone: "neutral" },
   stale: { label: "Changed since download", tone: "warning" },
   missing: { label: "Not found", tone: "danger" },
-  error: { label: "Fix the sheet", tone: "danger" },
+  error: { label: "Needs correction", tone: "danger" },
   saved: { label: "Updated", tone: "success" },
   failed: { label: "Not updated", tone: "danger" },
 };
