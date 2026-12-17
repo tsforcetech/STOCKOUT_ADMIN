@@ -532,7 +532,7 @@ export function BulkEditDialog({
                   </tbody>
                 </table>
               </div>
-              <p className="text-xs text-muted-foreground">Price, category, brand, unit and condition changes go through review before buyers see them. Applying uses exactly this preview. Title, description, details, dimensions and photos are changed one listing at a time (pencil icon).</p>
+              <p className="text-xs text-muted-foreground">Price, category, brand, unit and condition changes are saved as a draft update: buyers keep seeing the live listing until the seller submits it and it is approved and published. Applying uses exactly this preview. Title, description, details, dimensions and photos are changed one listing at a time (pencil icon).</p>
             </>
           )}
         </div>

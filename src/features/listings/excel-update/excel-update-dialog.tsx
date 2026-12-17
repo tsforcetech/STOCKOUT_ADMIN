@@ -410,7 +410,7 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
                     Publish straight away where the server allows it
                   </label>
                   <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">
-                    Stock changes apply directly. Any other change creates a new version of the listing, which may go through review before buyers see it, unless it is published straight away. Each row's result says what happened.
+                    Stock changes apply directly. Any other change is saved as a draft update: buyers keep seeing the live listing until the seller submits the update and you approve and publish it. Each row's result says what happened.
                   </p>
                 </div>
               )}

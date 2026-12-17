@@ -60,7 +60,8 @@ export function listingEditMessage(e: unknown): string {
 }
 
 export const RESULT: Record<string, string> = {
-  APPROVAL_REQUIRED: "Saved as a new version. It goes to review before buyers see it; the live listing stays as it was until then.",
+  // The backend saves admin edits as a DRAFT version; only the seller's "Submit for review" moves it on (backend handoff item 10).
+  APPROVAL_REQUIRED: "Saved as a draft update. Buyers still see the live listing. The seller must submit the update for review; then approve and publish it here.",
   PUBLICATION_REQUIRED: "Saved and approved. Publish it from the listing to make it live.",
   PUBLISHED_ACTIVE: "Saved. The change is live.",
   PAUSED: "Listing paused. Buyers can't order it; existing orders are not affected.",
@@ -704,7 +705,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
                 </FormField>
                 {reviewNote && (
                   <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">
-                    These changes create a new version that goes through review. The live listing stays as it is until then.
+                    These changes are saved as a draft update. Buyers keep seeing the live listing until the seller submits the update and it is approved and published.
                   </p>
                 )}
                 <label className="flex items-center gap-2 text-sm">
