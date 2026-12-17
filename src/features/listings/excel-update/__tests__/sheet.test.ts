@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdminListingDetailResponse } from "@/api/types/admin-listing-edit";
-import { COLUMNS, makeLookup, parseSheet, planRow, toRow, type Cell, type Lookups } from "../sheet";
+import { COLUMNS, describeChanges, makeLookup, parseSheet, planRow, toRow, type Cell, type Lookups, type Schema } from "../sheet";
 
 const L1 = "11111111-1111-1111-1111-111111111111";
 const BRAND_A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
@@ -97,5 +97,51 @@ describe("Excel listing update sheet", () => {
     const { rows, errors } = parseSheet([head, row, row, bad]);
     expect(rows).toHaveLength(1);
     expect(errors).toEqual([expect.stringMatching(/^Row 3: this listing is already on row 2/), expect.stringMatching(/^Row 4: the Listing ID/)]);
+  });
+
+  describe("category details (attributes)", () => {
+    const WARRANTY = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    const FINISH = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+    const GALV = "f1111111-1111-1111-1111-111111111111";
+    const BLACK = "f2222222-2222-2222-2222-222222222222";
+    const base = { description: null, isRequired: false, displayOrder: 1, minLength: null, maxLength: 100, minValue: null, maxValue: null, decimalPrecision: null, regexPattern: null, isInherited: false, sourceCategoryId: null };
+    const schema = [
+      { ...base, attributeDefinitionId: WARRANTY, code: "WARRANTY", name: "Warranty", dataType: "TEXT", options: [] },
+      { ...base, attributeDefinitionId: FINISH, code: "FINISH", name: "Finish", dataType: "SINGLE_SELECT", options: [{ attributeOptionId: GALV, value: "Galvanised", displayOrder: 1, isActive: true, version: 1 }, { attributeOptionId: BLACK, value: "Black", displayOrder: 2, isActive: true, version: 1 }] },
+    ] as unknown as Schema;
+    const withAttrs = { ...detail, attributes: [{ attributeDefinitionId: FINISH, values: [GALV] }] } as unknown as AdminListingDetailResponse;
+    const sheet = (cells: Record<string, Cell>, extraHead: string[]) => {
+      const row = toRow(withAttrs, lookups, ["Finish"], schema);
+      return [[...head, "Detail: Finish", ...extraHead], [...row, ...extraHead.map((h) => cells[h] ?? null)]] as Cell[][];
+    };
+
+    it("downloads details as readable labels", () => {
+      expect(toRow(withAttrs, lookups, ["Finish", "Warranty"], schema).slice(-2)).toEqual(["Galvanised", null]);
+    });
+
+    it("a column the admin adds (Warranty) is matched by name and sent with the whole set of details", () => {
+      const data = sheet({ Warranty: "2 years" }, ["Warranty"]);
+      data[1][COLUMNS.length] = "black";
+      const { rows } = parseSheet(data);
+      expect(rows[0].details).toEqual({ Finish: "black", Warranty: "2 years" });
+      const plan = planRow(withAttrs, rows[0], lookups, schema);
+      expect(plan.errors).toEqual([]);
+      expect(plan.changes).toEqual({ attributes: [{ attributeDefinitionId: WARRANTY, values: ["2 years"] }, { attributeDefinitionId: FINISH, values: [BLACK] }] });
+      expect(describeChanges(withAttrs, plan.changes, lookups, schema)).toEqual(["Warranty: (empty) → 2 years", "Finish: Galvanised → Black"]);
+    });
+
+    it("unchanged details send nothing", () => {
+      const { rows } = parseSheet(sheet({}, []));
+      expect(planRow(withAttrs, rows[0], lookups, schema)).toEqual({ changes: {}, errors: [] });
+    });
+
+    it("explains an unknown option and a detail the category doesn't have", () => {
+      const data = sheet({ Voltage: "230 V" }, ["Voltage"]);
+      data[1][COLUMNS.length] = "Chrome";
+      const { rows } = parseSheet(data);
+      const plan = planRow(withAttrs, rows[0], lookups, schema);
+      expect(plan.changes).toEqual({});
+      expect(plan.errors).toEqual([expect.stringMatching(/^Finish: “Chrome” isn't an option\. Use Galvanised, Black/), expect.stringMatching(/^“Voltage” isn't a detail of this listing's category/)]);
+    });
   });
 });

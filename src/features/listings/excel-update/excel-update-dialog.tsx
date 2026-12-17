@@ -11,12 +11,12 @@ import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { formatNumber } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
 import type { AdminListingDetailResponse } from "@/api/types/admin-listing-edit";
-import { adminListingKeys, adminListingsService } from "@/services/admin-listings.service";
-import { useBrandsQuery, useConditionsQuery, useGradesQuery, useUnitsQuery } from "@/features/catalog/lib/queries";
+import { adminListingKeys, adminListingsService, catalogSchemaService } from "@/services/admin-listings.service";
+import { useBrandsQuery, useCategoriesQuery, useConditionsQuery, useGradesQuery, useUnitsQuery } from "@/features/catalog/lib/queries";
 import { Notice } from "../shared";
 import { listingKeys } from "../queries";
 import { RESULT, listingEditMessage } from "../edit-listing";
-import { COLUMNS, MAX_ROWS, SHEET_NAME, describeChanges, makeLookup, mapLimit, parseSheet, planRow, toRow, type Cell, type Lookups, type RowChanges, type SheetRow } from "./sheet";
+import { COLUMNS, DETAIL_PREFIX, MAX_ROWS, SHEET_NAME, describeChanges, detailHint, makeLookup, mapLimit, parseSheet, planRow, toRow, type Cell, type Lookups, type RowChanges, type Schema, type SheetRow } from "./sheet";
 
 /** Requests in flight at once, for reading listings and for saving them. */
 const PARALLEL = 3;
@@ -91,11 +91,41 @@ async function readXlsx(file: File): Promise<Cell[][]> {
   return sheet.data;
 }
 
-async function writeXlsx(rows: Cell[][]): Promise<Blob> {
+/** A category detail column in the download: its attribute, and which categories of the sheet have it. */
+interface DetailColumn {
+  name: string;
+  def: Schema[number];
+  categories: Set<string>;
+}
+
+async function writeXlsx(rows: Cell[][], detailCols: DetailColumn[], categoryName: (id: string) => string): Promise<Blob> {
   const { default: writeExcelFile } = await import("write-excel-file/universal");
-  const head = COLUMNS.map((c) => ({ value: c.header, fontWeight: "bold" as const, backgroundColor: c.locked ? "#E5E7EB" : "#DCFCE7" }));
-  const body = rows.map((r) => r.map((v, i) => (v == null ? null : { value: v as string | number, wrap: COLUMNS[i].key === "description" || COLUMNS[i].key === "keyFeatures", ...(COLUMNS[i].locked ? { backgroundColor: "#F3F4F6" } : {}) })));
-  return writeExcelFile([head, ...body], { sheet: SHEET_NAME, columns: COLUMNS.map((c) => ({ width: c.width ?? 14 })), stickyRowsCount: 1 }).toBlob();
+  const head = [
+    ...COLUMNS.map((c) => ({ value: c.header, fontWeight: "bold" as const, backgroundColor: c.locked ? "#E5E7EB" : "#DCFCE7" })),
+    ...detailCols.map((c) => ({ value: `${DETAIL_PREFIX}${c.name}`, fontWeight: "bold" as const, backgroundColor: "#DBEAFE" })),
+  ];
+  const body = rows.map((r) =>
+    r.map((v, i) => {
+      const col = COLUMNS[i];
+      return v == null ? null : { value: v as string | number, wrap: col?.key === "description" || col?.key === "keyFeatures", ...(col?.locked ? { backgroundColor: "#F3F4F6" } : {}) };
+    }),
+  );
+  const help: Cell[][] = [
+    ["How to fill the Listings sheet"],
+    ["Green columns: listing fields. Grey columns identify the listing: don't change them. Blue “Detail:” columns are category details."],
+    ["Empty cells clear optional fields. To leave a field as it is, keep its value or delete the whole column."],
+    ["To set a detail that has no column, add a column headed “Detail: <name>” using the detail's name from Catalog. Details can only be set on listings whose category has them."],
+    [null],
+    ["Detail", "What to write", "Categories that have it", "Required"],
+    ...detailCols.map((c) => [c.name, detailHint(c.def), [...c.categories].map(categoryName).join(", "), c.def.isRequired ? "Yes" : "No"]),
+  ];
+  const helpData = help.map((r, i) => r.map((v) => (v == null ? null : { value: v as string, ...(i === 0 || i === 5 ? { fontWeight: "bold" as const } : {}), wrap: true })));
+  return writeExcelFile(
+    [
+      { data: [head, ...body], sheet: SHEET_NAME, columns: [...COLUMNS.map((c) => ({ width: c.width ?? 14 })), ...detailCols.map(() => ({ width: 18 }))], stickyRowsCount: 1 },
+      { data: helpData, sheet: "How to fill", columns: [{ width: 28 }, { width: 60 }, { width: 40 }, { width: 10 }] },
+    ] as never,
+  ).toBlob();
 }
 
 function saveBlob(blob: Blob, filename: string) {
@@ -119,6 +149,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingIds: string[]; open: boolean; onOpenChange: (open: boolean) => void }) {
   const qc = useQueryClient();
   const { lookups, ready } = useLookups(open);
+  const categories = useCategoriesQuery({}, open);
   const [downloading, setDownloading] = React.useState<{ done: number; total: number } | null>(null);
   const [downloadError, setDownloadError] = React.useState<string | null>(null);
   const [reading, setReading] = React.useState<{ done: number; total: number } | null>(null);
@@ -158,15 +189,43 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
     });
   };
 
+  /** Category details for each category, keyed by category id (null = couldn't be loaded). */
+  const fetchSchemas = async (categoryIds: string[]) => {
+    const ids = [...new Set(categoryIds.filter(Boolean))];
+    const schemas = await mapLimit(ids, PARALLEL, async (id) => {
+      try {
+        return await qc.fetchQuery({ queryKey: adminListingKeys.categoryAttributes(id), queryFn: ({ signal }) => catalogSchemaService.attributes(id, signal), staleTime: 10 * 60_000 });
+      } catch {
+        return null;
+      }
+    });
+    return new Map<string, Schema | null>(ids.map((id, i) => [id, schemas[i]]));
+  };
+  const categoryOf = (d: AdminListingDetailResponse) => (d.currentDraftVersion ?? d.publishedVersion)?.categoryId ?? "";
+
   const download = async () => {
     setDownloadError(null);
     setDownloading({ done: 0, total: listingIds.length });
     try {
       const results = await fetchDetails(listingIds, (done) => setDownloading({ done, total: listingIds.length }));
-      const ok = results.filter((r) => r.d).map((r) => toRow(r.d!, lookups));
+      const listings = results.filter((r) => r.d).map((r) => r.d!);
       const failed = results.filter((r) => !r.d).length;
-      if (!ok.length) throw new Error("None of the selected listings could be read. Try again.");
-      saveBlob(await writeXlsx(ok), `stockout-listings-update-${today()}.xlsx`);
+      if (!listings.length) throw new Error("None of the selected listings could be read. Try again.");
+      // One "Detail:" column per category detail of the listings' categories, in each category's display order.
+      const schemas = await fetchSchemas(listings.map(categoryOf));
+      const cols = new Map<string, DetailColumn>();
+      for (const [categoryId, schema] of schemas)
+        for (const def of [...(schema ?? [])].sort((a, b) => a.displayOrder - b.displayOrder)) {
+          const key = def.name.trim().toLowerCase();
+          const col = cols.get(key) ?? { name: def.name, def, categories: new Set<string>() };
+          col.categories.add(categoryId);
+          cols.set(key, col);
+        }
+      const detailCols = [...cols.values()];
+      const rows = listings.map((d) => toRow(d, lookups, detailCols.map((c) => c.name), schemas.get(categoryOf(d)) ?? []));
+      saveBlob(await writeXlsx(rows, detailCols, (id) => categories.data?.find((c) => c.categoryId === id)?.name ?? id), `stockout-listings-update-${today()}.xlsx`);
+      const missing = [...schemas.values()].filter((x) => x === null).length;
+      if (missing) setDownloadError(`Category details of ${missing} categor${missing === 1 ? "y" : "ies"} couldn't be loaded, so those columns may be missing.`);
       if (failed) setDownloadError(`${failed} listing${failed === 1 ? "" : "s"} couldn't be read and ${failed === 1 ? "isn't" : "aren't"} in the sheet.`);
     } catch (e) {
       setDownloadError(e instanceof Error ? e.message : "The sheet couldn't be created.");
@@ -189,15 +248,27 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
         parsed.rows.map((r) => r.listingId),
         (done) => setReading({ done, total: parsed.rows.length }),
       );
+      const schemas = parsed.detailColumns.length ? await fetchSchemas(details.map((x) => (x.d ? categoryOf(x.d) : ""))) : new Map<string, Schema | null>();
+      // A detail column that matches no category detail of any listing in the file is reported once and ignored.
+      const known = (name: string) => [...schemas.values()].some((sc) => sc?.some((def) => [def.name, def.code].some((n) => n.trim().toLowerCase() === name.trim().toLowerCase())));
+      const allLoaded = [...schemas.values()].every((x) => x !== null);
+      const unknown = allLoaded ? parsed.detailColumns.filter((n) => !known(n)) : [];
+      if (unknown.length)
+        setFileErrors((errs) => [
+          ...errs,
+          ...unknown.map((n) => `Column “${n}” isn't a category detail of these listings, so it was ignored. Use the detail's name as it appears in Catalog (see the “How to fill” sheet), or add the detail to the category in Catalog first.`),
+        ]);
+      for (const r of parsed.rows) for (const n of unknown) delete r.details[n];
       setRows(
         parsed.rows.map((row, i): ReviewRow => {
           const d = details[i].d;
           if (!d) return { row, listingNumber: "", title: "", state: { kind: "missing" } };
           const base = { row, listingNumber: d.listingNumber, title: (d.currentDraftVersion ?? d.publishedVersion)?.title ?? "" };
-          const plan = planRow(d, row, lookups);
+          const schema = parsed.detailColumns.length ? (schemas.get(categoryOf(d)) ?? null) : [];
+          const plan = planRow(d, row, lookups, schema);
           if (plan.errors.length) return { ...base, state: { kind: "error", messages: plan.errors } };
           if (!Object.keys(plan.changes).length) return { ...base, state: { kind: "same" } };
-          const changes = describeChanges(d, plan.changes, lookups);
+          const changes = describeChanges(d, plan.changes, lookups, schema ?? []);
           // Someone (seller or admin) changed the listing after the download: skip rather than overwrite their change.
           if (row.version && row.version !== d.rowVersion) return { ...base, state: { kind: "stale", changes } };
           return { ...base, state: { kind: "ready", changes, body: plan.changes, rowVersion: d.rowVersion } };
@@ -289,7 +360,7 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
               {listingIds.length
                 ? `${formatNumber(listingIds.length)} listing${listingIds.length === 1 ? "" : "s"} selected. The sheet has their current title, description, key features, brand, condition, grade, unit, price, stock, size, delivery options, location and expiry.`
                 : "Select listings in the table first (tick the boxes, or select all on the page)."}{" "}
-              Grey columns identify the listing: don't change them. Category details, category and photos stay in the Edit window.
+              Grey columns identify the listing: don't change them. Blue “Detail:” columns are category details such as Warranty; the “How to fill” sheet lists what each accepts. Category and photos stay in the Edit window.
             </p>
             <Button variant="secondary" size="sm" disabled={!listingIds.length || busy || !ready} loading={!!downloading} onClick={() => void download()}>
               <DownloadSimpleIcon /> {downloading ? `Reading ${downloading.done} of ${downloading.total}…` : "Download Excel"}

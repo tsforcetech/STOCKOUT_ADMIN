@@ -87,4 +87,33 @@ describe("Excel listing update", () => {
     expect(patches[0].body).toEqual({ description: "New description from Excel", reason: "Catalogue clean-up", rowVersion: "AAAAAAAAB9E=", publishIfEligible: true });
     expect(patches[0].headers.get("X-Idempotency-Key")).toBeTruthy();
   });
+
+  it("a Warranty column added by the admin updates that category detail; a column that matches no detail is reported and ignored", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const WARRANTY = "dddddddd-dddd-dddd-dddd-dddddddddddd";
+    const d1 = detail(L1, "GI Pipe 2in", "AAAAAAAAB9E=");
+    sheet.data = [
+      [...COLUMNS.map((c) => c.header), "Warranty", "Colour code"],
+      [...toRow(d1, lookups), "2 years", "RAL 9010"],
+    ] as Cell[][];
+    const schema = [{ attributeDefinitionId: WARRANTY, code: "WARRANTY", name: "Warranty", description: null, dataType: "TEXT", isRequired: false, displayOrder: 1, minLength: null, maxLength: 100, minValue: null, maxValue: null, decimalPrecision: null, regexPattern: null, options: [], isInherited: false, sourceCategoryId: null }];
+    const { calls } = api([
+      { method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(d1) },
+      { method: "GET", path: "/api/v1/catalog/categories/c/attributes", respond: () => ok(schema) },
+      { method: "PATCH", path: `/api/v1/admin/listings/${L1}`, respond: () => ok({ listingId: L1, status: "PUBLISHED", resultingState: "PUBLISHED_ACTIVE", resultingStateMessage: "Published change active", draftVersionId: null, publishedVersionId: "v2", rowVersion: "x", auditId: "a", allowedOperations: [] }) },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    await userEvent.click(screen.getByRole("button", { name: /Excel update/ }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.upload(within(dlg).getByLabelText("Upload edited Excel file"), new File(["x"], "listings.xlsx"));
+
+    expect(await within(dlg).findByText("Warranty: (empty) → 2 years")).toBeInTheDocument();
+    expect(within(dlg).getByText(/Column “Colour code” isn't a category detail of these listings/)).toBeInTheDocument();
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Add warranty");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Update 1 listing" }));
+    expect(await within(dlg).findByText("Updated")).toBeInTheDocument();
+    expect(within(dlg).getByText("Saved. The change is live.")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ attributes: [{ attributeDefinitionId: WARRANTY, values: ["2 years"] }], reason: "Add warranty", rowVersion: "AAAAAAAAB9E=", publishIfEligible: true });
+  });
 });

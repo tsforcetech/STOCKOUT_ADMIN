@@ -1,19 +1,88 @@
 import type { AdminEditListingRequest, AdminListingDetailResponse } from "@/api/types/admin-listing-edit";
+import type { EffectiveCategoryAttributeResponse } from "@/api/types/catalog-taxonomy";
 import { buildChanges, initial, type Form } from "../edit-listing";
 import { keyFeatureErrors, keyFeaturesPayload } from "../key-features";
+import { attributeError } from "../attribute-input";
 
 /**
  * Excel bulk update: the admin downloads the selected listings as a sheet, edits any cells, and uploads it again.
  * Each row is compared with the listing as it is now and only the changed fields are sent, through the same
  * single-listing admin edit (PATCH /admin/listings/{id}) and the same change rules as the Edit dialog.
  *
- * Attributes (category details), the category itself and photos are not in the sheet: they depend on the category
- * schema and on uploads, so they stay in the Edit dialog.
+ * Category details (attributes such as Warranty) are columns headed "Detail: <name>", one per catalog attribute of
+ * the downloaded listings' categories. A column the admin adds is matched to a catalog attribute by name. Values are
+ * written as people read them (option labels, Yes/No) and turned back into option IDs on upload. The category
+ * itself and photos stay in the Edit dialog.
  */
 
 export type Cell = string | number | boolean | Date | null | undefined;
 export const SHEET_NAME = "Listings";
 export const MAX_ROWS = 500;
+export const DETAIL_PREFIX = "Detail: ";
+
+export type Schema = EffectiveCategoryAttributeResponse[];
+
+/** A detail column's attribute name from its heading ("Detail: Warranty" or just "Warranty"). */
+export const detailName = (header: string) => header.replace(/^\s*detail\s*:\s*/i, "").trim();
+
+const sameName = (a: string, b: string) => norm(a) === norm(b);
+const findDef = (schema: Schema, name: string) => schema.find((d) => sameName(d.name, name) || sameName(d.code, name));
+
+/** Stored values → what the admin reads in the cell (option labels, Yes/No). */
+export function detailText(def: EffectiveCategoryAttributeResponse, values: string[] | undefined): string | null {
+  const vs = (values ?? []).filter((v) => v.trim());
+  if (!vs.length) return null;
+  if (def.dataType === "SINGLE_SELECT" || def.dataType === "MULTI_SELECT") return vs.map((v) => def.options.find((o) => o.attributeOptionId === v)?.value ?? v).join("; ");
+  if (def.dataType === "BOOLEAN") return vs[0] === "true" ? "Yes" : vs[0] === "false" ? "No" : vs[0];
+  return vs.join("; ");
+}
+
+/** Cell text → stored values for one attribute, or the problem in plain words. */
+export function detailValues(def: EffectiveCategoryAttributeResponse, text: string, current: string[] = []): { values: string[]; error: string | null } {
+  const t = text.trim();
+  if (!t) return { values: [], error: null };
+  if (def.dataType === "SINGLE_SELECT" || def.dataType === "MULTI_SELECT") {
+    const parts = def.dataType === "MULTI_SELECT" ? t.split(/[;\n]/).map((x) => x.trim()).filter(Boolean) : [t];
+    const values: string[] = [];
+    for (const part of parts) {
+      // Active options first; an inactive option the listing already has stays allowed.
+      const o = def.options.find((x) => x.isActive && sameName(x.value, part)) ?? def.options.find((x) => current.includes(x.attributeOptionId) && sameName(x.value, part));
+      if (!o) {
+        const allowed = def.options.filter((x) => x.isActive).map((x) => x.value);
+        return { values: [], error: `${def.name}: “${part}” isn't an option. Use ${allowed.length ? allowed.slice(0, 8).join(", ") + (allowed.length > 8 ? ", …" : "") : "an option set up in Catalog"}.` };
+      }
+      values.push(o.attributeOptionId);
+    }
+    return { values, error: null };
+  }
+  let v = t;
+  if (def.dataType === "BOOLEAN") {
+    const b = norm(t);
+    v = ["yes", "y", "true", "1"].includes(b) ? "true" : ["no", "n", "false", "0"].includes(b) ? "false" : t;
+  }
+  const error = attributeError(def, [v]);
+  return { values: [v], error: error ? `${def.name}: ${error}` : null };
+}
+
+/** The value hint for the "How to fill" sheet. */
+export function detailHint(def: EffectiveCategoryAttributeResponse): string {
+  switch (def.dataType) {
+    case "SINGLE_SELECT":
+      return `One of: ${def.options.filter((o) => o.isActive).map((o) => o.value).join(", ")}`;
+    case "MULTI_SELECT":
+      return `One or more, separated by ; — ${def.options.filter((o) => o.isActive).map((o) => o.value).join(", ")}`;
+    case "BOOLEAN":
+      return "Yes or No";
+    case "DATE":
+      return "Date, YYYY-MM-DD";
+    case "INTEGER":
+      return `Whole number${def.minValue != null || def.maxValue != null ? ` (${def.minValue ?? "…"} to ${def.maxValue ?? "…"})` : ""}`;
+    case "DECIMAL":
+      return `Number${def.minValue != null || def.maxValue != null ? ` (${def.minValue ?? "…"} to ${def.maxValue ?? "…"})` : ""}`;
+    default:
+      return `Text${def.maxLength != null ? `, up to ${def.maxLength} characters` : ""}`;
+  }
+}
 
 type Key =
   | "listingNumber"
@@ -117,7 +186,7 @@ const yesNo = (b: boolean) => (b ? "Yes" : "No");
 const numOrNull = (v: string): number | null => (v.trim() === "" ? null : Number(v));
 
 /** One sheet row for a listing, with the values it has now (the candidate version when there is one). */
-export function toRow(d: AdminListingDetailResponse, lookups: Lookups): Cell[] {
+export function toRow(d: AdminListingDetailResponse, lookups: Lookups, details: string[] = [], schema: Schema = []): Cell[] {
   const o = initial(d);
   const byId = (l: Lookup, id: string) => (id ? (l.name(id) ?? id) : null);
   const v: Record<Key, Cell> = {
@@ -146,7 +215,12 @@ export function toRow(d: AdminListingDetailResponse, lookups: Lookups): Cell[] {
     city: o.city || null,
     expires: o.expires || null,
   };
-  return COLUMNS.map((c) => v[c.key]);
+  const attrs = new Map(d.attributes.map((a) => [a.attributeDefinitionId, a.values]));
+  const detailCells = details.map((name) => {
+    const def = findDef(schema, name);
+    return def ? detailText(def, attrs.get(def.attributeDefinitionId)) : null;
+  });
+  return [...COLUMNS.map((c) => v[c.key]), ...detailCells];
 }
 
 export interface SheetRow {
@@ -156,12 +230,16 @@ export interface SheetRow {
   version: string;
   /** Only the columns present in the sheet; values as text. */
   values: Partial<Record<Key, string>>;
+  /** Category detail columns: attribute name → cell text. */
+  details: Record<string, string>;
 }
 
 export interface ParsedSheet {
   rows: SheetRow[];
   /** Problems with the file itself (missing ID column, duplicates, too many rows). */
   errors: string[];
+  /** Headings of the category detail columns (every column that isn't a standard one). */
+  detailColumns: string[];
 }
 
 const norm = (s: unknown) =>
@@ -191,7 +269,9 @@ export function parseSheet(data: Cell[][]): ParsedSheet {
     if (i >= 0) index.set(c.key, i);
   }
   const errors: string[] = [];
-  if (!index.has("listingId")) return { rows: [], errors: ["This isn't the listings update sheet: the “Listing ID” column is missing. Download the sheet from StockOut first."] };
+  const used = new Set(index.values());
+  const detailCols = (data[0] ?? []).map((h, i) => ({ i, name: detailName(cellText(h)) })).filter((c) => !used.has(c.i) && c.name);
+  if (!index.has("listingId")) return { rows: [], detailColumns: [], errors: ["This isn't the listings update sheet: the “Listing ID” column is missing. Download the sheet from StockOut first."] };
   if (!index.has("version")) errors.push("The “Version” column is missing, so changes made by others since the download can't be detected. Download the sheet again.");
 
   const rows: SheetRow[] = [];
@@ -211,10 +291,11 @@ export function parseSheet(data: Cell[][]): ParsedSheet {
     seen.set(listingId.toLowerCase(), rowNumber);
     const values: Partial<Record<Key, string>> = {};
     for (const [k, col] of index) if (!COLUMNS.find((c) => c.key === k)?.locked) values[k] = cellText(r[col]);
-    rows.push({ rowNumber, listingId, version: index.has("version") ? cellText(r[index.get("version")!]) : "", values });
+    const details = Object.fromEntries(detailCols.map((c) => [c.name, cellText(r[c.i])]));
+    rows.push({ rowNumber, listingId, version: index.has("version") ? cellText(r[index.get("version")!]) : "", values, details });
   });
   if (rows.length > MAX_ROWS) errors.push(`The sheet has ${rows.length} listings. Upload up to ${MAX_ROWS} at a time.`);
-  return { rows, errors };
+  return { rows, errors, detailColumns: detailCols.map((c) => c.name) };
 }
 
 export type RowChanges = Omit<AdminEditListingRequest, "reason" | "rowVersion">;
@@ -228,7 +309,11 @@ export interface RowPlan {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Turns one sheet row into the changes for its listing (only what differs from the listing now). */
-export function planRow(d: AdminListingDetailResponse, row: SheetRow, lookups: Lookups): RowPlan {
+/**
+ * `schema` = the category details of the listing's category (null when they couldn't be loaded). Detail columns that
+ * match no attribute in the catalog at all should be removed from `row.details` by the caller (reported once).
+ */
+export function planRow(d: AdminListingDetailResponse, row: SheetRow, lookups: Lookups, schema: Schema | null = []): RowPlan {
   const f: Form = { ...initial(d), status: "", reason: "", publish: false };
   const errors: string[] = [];
   const v = row.values;
@@ -321,12 +406,33 @@ export function planRow(d: AdminListingDetailResponse, row: SheetRow, lookups: L
     else f.expires = v.expires!;
   }
 
-  // Attributes and photos aren't in the sheet: buildChanges sees them as unchanged and leaves them out.
-  return { changes: errors.length ? {} : buildChanges(d, f, null), errors };
+  // Category details: each filled column must be a detail of this listing's category.
+  const filled = Object.entries(row.details ?? {});
+  let detailsTouched = false;
+  if (filled.some(([, text]) => text !== "") && schema === null) errors.push("This listing's category details couldn't be loaded. Try the upload again.");
+  for (const [name, text] of filled) {
+    if (!schema) break;
+    const def = findDef(schema, name);
+    if (!def) {
+      if (text !== "") errors.push(`“${name}” isn't a detail of this listing's category. Leave it empty for this listing, or add the detail to the category in Catalog first.`);
+      continue;
+    }
+    const current = f.attrs[def.attributeDefinitionId] ?? [];
+    const { values, error } = detailValues(def, text, current);
+    if (error) errors.push(error);
+    else {
+      f.attrs[def.attributeDefinitionId] = values;
+      detailsTouched = true;
+    }
+  }
+
+  // Photos aren't in the sheet. Details are sent as the whole set for the category when any of them changed.
+  const schemaIds = detailsTouched && schema ? schema.map((x) => x.attributeDefinitionId) : null;
+  return { changes: errors.length ? {} : buildChanges(d, f, schemaIds), errors };
 }
 
 /** The changed fields as "Label: old → new" lines for the review table. */
-export function describeChanges(d: AdminListingDetailResponse, c: RowChanges, lookups: Lookups): string[] {
+export function describeChanges(d: AdminListingDetailResponse, c: RowChanges, lookups: Lookups, schema: Schema = []): string[] {
   const o = initial(d);
   const show = (x: unknown) => (x == null || x === "" ? "(empty)" : Array.isArray(x) ? (x.length ? x.join(" · ") : "(none)") : typeof x === "boolean" ? (x ? "Yes" : "No") : String(x));
   const cut = (s: string) => (s.length > 80 ? `${s.slice(0, 77)}…` : s);
@@ -362,7 +468,18 @@ export function describeChanges(d: AdminListingDetailResponse, c: RowChanges, lo
     if (k === "expiresAtUtc") return typeof val === "string" ? val.slice(0, 10) : val;
     return val;
   };
-  return Object.entries(c).map(([k, val]) => `${FIELD_LABELS[k] ?? k}: ${cut(show(before[k]))} → ${cut(show(after(k, val)))}`);
+  const lines = Object.entries(c)
+    .filter(([k]) => k !== "attributes")
+    .map(([k, val]) => `${FIELD_LABELS[k] ?? k}: ${cut(show(before[k]))} → ${cut(show(after(k, val)))}`);
+  if (c.attributes) {
+    const next = new Map(c.attributes.map((a) => [a.attributeDefinitionId, a.values]));
+    for (const def of schema) {
+      const was = detailText(def, o.attrs[def.attributeDefinitionId]);
+      const now = detailText(def, next.get(def.attributeDefinitionId));
+      if (was !== now) lines.push(`${def.name}: ${cut(show(was))} → ${cut(show(now))}`);
+    }
+  }
+  return lines;
 }
 
 /** Runs `fn` over `items` with at most `limit` in flight; results keep the input order. */
