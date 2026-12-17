@@ -46,6 +46,7 @@ export const moderationService = {
           categoryId: query.categoryId,
           search: query.search,
           sort: query.sort,
+          includeArchived: query.includeArchived || undefined,
         },
       }),
     ),

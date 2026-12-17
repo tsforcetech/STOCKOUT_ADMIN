@@ -209,6 +209,7 @@ function ReviewQueue() {
 const TABS = [
   { value: "all", label: "All listings", permission: P.CATALOG_LISTINGS_VIEW },
   { value: "queue", label: "Review queue", permission: P.CATALOG_LISTINGS_REVIEW },
+  { value: "archive", label: "Archive", permission: P.CATALOG_LISTINGS_VIEW },
 ] as const;
 
 export default function ListingsPage() {
@@ -231,7 +232,7 @@ export default function ListingsPage() {
           </TabsList>
         </Tabs>
       )}
-      {tab === "all" ? <AllListings /> : <ReviewQueue />}
+      {tab === "all" ? <AllListings key="all" /> : tab === "archive" ? <AllListings key="archive" archive /> : <ReviewQueue />}
     </>
   );
 }

@@ -1004,6 +1004,8 @@ export interface AdminListingQuery {
   /** Title, LST-XXXXXXXX listing number, or exact listing GUID; max 255 chars. */
   search?: string;
   sort?: AdminListingSort;
+  /** Archived listings live in the separate Archive tab: the API leaves them out unless this is true or status is ARCHIVED. */
+  includeArchived?: boolean;
 }
 
 export interface AdminListingItem {

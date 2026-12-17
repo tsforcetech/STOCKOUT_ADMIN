@@ -2,7 +2,7 @@ import * as React from "react";
 import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ArrowRightIcon, PencilSimpleIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon, CheckIcon, XCircleIcon, FileXlsIcon } from "@phosphor-icons/react";
+import { ArchiveIcon, ArrowRightIcon, PencilSimpleIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon, CheckIcon, XCircleIcon, FileXlsIcon } from "@phosphor-icons/react";
 import { BulkBar, BulkButton, SectionCard, RefreshButton, RowAction } from "@/components/common/section-card";
 import { FilterPills } from "@/components/common/filter-pills";
 import { StatCards, type StatItem } from "@/components/common/stat-cards";
@@ -43,7 +43,6 @@ const VIEWS: Array<{ key: string; label: string; status?: AdminListingStatus; mo
   { key: "suspended", label: "Suspended", status: "SUSPENDED" },
   { key: "rejected", label: "Rejected", moderationStatus: "REJECTED" },
   { key: "expired", label: "Expired", status: "EXPIRED" },
-  { key: "archived", label: "Archived", status: "ARCHIVED" },
 ];
 
 const SORTS: Array<[AdminListingSort, string]> = [
@@ -121,7 +120,10 @@ function useCount(q: AdminListingQuery, enabled: boolean) {
   });
 }
 
-export function AllListings() {
+/** The separate Archive tab: only archived listings, no state pills, counts or bulk actions. */
+const ARCHIVE_VIEW: (typeof VIEWS)[number] = { key: "archived", label: "Archive", status: "ARCHIVED" };
+
+export function AllListings({ archive = false }: { archive?: boolean } = {}) {
   const navigate = useNavigate();
   const { can } = useAccess();
   const [state, setState] = useUrlState(DEFAULTS);
@@ -137,7 +139,7 @@ export function AllListings() {
     return () => clearTimeout(t);
   }, [search, state.q, setState]);
 
-  const view = VIEWS.find((v) => v.key === state.view) ?? VIEWS[0]!;
+  const view = archive ? ARCHIVE_VIEW : (VIEWS.find((v) => v.key === state.view) ?? VIEWS[0]!);
   const query: AdminListingQuery = {
     page: state.page,
     pageSize: state.pageSize,
@@ -156,15 +158,16 @@ export function AllListings() {
   const items = list.data?.items ?? [];
 
   // Fast moderation: "Under review" → approve several; "Ready to publish" (e.g. inspections passed) → publish several.
-  const bulkMode: "approve" | "publish" | null =
-    view.key === "review" && can(P.CATALOG_LISTINGS_APPROVE) ? "approve" : view.key === "ready" && can(P.CATALOG_LISTINGS_PUBLISH) ? "publish" : null;
+  const bulkMode: "approve" | "publish" | null = archive
+    ? null
+    : view.key === "review" && can(P.CATALOG_LISTINGS_APPROVE) ? "approve" : view.key === "ready" && can(P.CATALOG_LISTINGS_PUBLISH) ? "publish" : null;
   const [selection, setSelection] = React.useState<RowSelectionState>({});
   const [dialog, setDialog] = React.useState<{ mode: BulkMode; open: boolean }>({ mode: "approve", open: false });
   const setDialogMode = (mode: BulkMode) => setDialog({ mode, open: true });
   React.useEffect(() => setSelection({}), [view.key, state.page, state.pageSize]);
   const eligible = (i: AdminListingItem) => !!i.currentDraftVersionId && (bulkMode === "approve" ? i.currentDraftVersionStatus === "UNDER_REVIEW" : i.isApprovedAwaitingPublication);
   // E9: bulk edit is offered when the server lists BULK_EDIT for this admin; single edit per row on EDIT.
-  const canBulkEdit = list.data?.allowedOperations?.includes("BULK_EDIT") === true;
+  const canBulkEdit = !archive && list.data?.allowedOperations?.includes("BULK_EDIT") === true;
   const selecting = !!bulkMode || canBulkEdit;
   const selectedIds = items.filter((i) => selection[i.listingId]).map((i) => i.listingId);
   const [editing, setEditing] = React.useState<string | null>(null);
@@ -176,10 +179,10 @@ export function AllListings() {
     .filter((i) => selection[i.listingId] && eligible(i))
     .map((i) => ({ listingId: i.listingId, versionId: i.currentDraftVersionId!, title: i.title, requiresPhysicalInspection: i.requiresPhysicalInspection }));
 
-  const total = useCount({}, true);
-  const ready = useCount({ moderationStatus: "APPROVED" }, true);
-  const review = useCount({ moderationStatus: "UNDER_REVIEW" }, true);
-  const live = useCount({ status: "PUBLISHED" }, true);
+  const total = useCount({}, !archive);
+  const ready = useCount({ moderationStatus: "APPROVED" }, !archive);
+  const review = useCount({ moderationStatus: "UNDER_REVIEW" }, !archive);
+  const live = useCount({ status: "PUBLISHED" }, !archive);
   const stat = (q: { data?: { totalCount: number }; isLoading: boolean; error: unknown }): Pick<StatItem, "value" | "loading" | "unavailable"> => ({
     value: formatNumber(q.data?.totalCount),
     loading: q.isLoading,
@@ -282,23 +285,30 @@ export function AllListings() {
 
   return (
     <>
+      {archive ? (
+        <p className="mb-4 flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-muted-foreground" role="status">
+          <ArchiveIcon className="size-4 shrink-0" aria-hidden />
+          Archived listings are kept here, out of All listings and every other view. They're hidden from buyers and can't be edited.
+        </p>
+      ) : (
       <StatCards
         className="mb-4"
         items={[
-          { onClick: () => setState({ view: "all" }, { resetPage: true }), active: false, label: "All listings", hint: "Every seller, every state", icon: <PackageIcon />, ...stat(total) },
+          { onClick: () => setState({ view: "all" }, { resetPage: true }), active: false, label: "All listings", hint: "Every seller, every state (not archived)", icon: <PackageIcon />, ...stat(total) },
           { onClick: () => setState({ view: "ready" }, { resetPage: true }), active: view.key === "ready", label: "Ready to publish", hint: "Approved, waiting for an admin", icon: <RocketLaunchIcon />, ...stat(ready) },
           { onClick: () => setState({ view: "review" }, { resetPage: true }), active: view.key === "review", label: "Under review", hint: "Submitted by sellers", icon: <ClockIcon />, ...stat(review) },
           { onClick: () => setState({ view: "published" }, { resetPage: true }), active: view.key === "published", label: "Published", hint: "Live on the marketplace", icon: <StorefrontIcon />, ...stat(live) },
         ]}
       />
+      )}
       <SectionCard>
-        <FilterPills
+        {!archive && <FilterPills
           className="mb-4"
           label="Listing state"
           value={view.key}
           onChange={(v) => setState({ view: v }, { resetPage: true })}
           items={VIEWS.map((v) => ({ value: v.key, label: v.label, count: v.key === "ready" ? ready.data?.totalCount : undefined, highlight: v.key === "ready" }))}
-        />
+        />}
         {/* One row of equal-height (40px) controls: filters on the left, view and actions on the right; wraps cleanly. */}
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <SearchInput className="sm:w-auto sm:min-w-64 sm:flex-1" value={search} onChange={setSearch} placeholder="Search title, LST number or listing ID…" />
