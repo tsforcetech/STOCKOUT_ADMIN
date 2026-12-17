@@ -29,6 +29,7 @@ import { ReceiptIcon,
   UserIcon,
   UserListIcon,
   UsersThreeIcon,
+  UsersFourIcon,
   WalletIcon,
 } from "@phosphor-icons/react";
 import type { PermissionRequirement } from "@/lib/permissions/permissions";
@@ -85,6 +86,7 @@ export const NAV_GROUPS: NavGroup[] = [
     id: "people",
     label: "People",
     items: [
+      { label: "Registered users", to: "/registered-users", icon: UsersFourIcon, permission: { anyOf: [P.PLATFORM_USERS_VIEW, P.BUYERS_VIEW, P.SELLERS_VIEW] } },
       { label: "Sellers", to: "/sellers", icon: StorefrontIcon, permission: P.SELLERS_VIEW },
       { label: "Business changes", to: "/business-changes", icon: ClipboardTextIcon, permission: P.ORG_BUSINESS_CHANGES_VIEW },
       { label: "Buyers", to: "/buyers", icon: ShoppingCartIcon, permission: P.BUYERS_VIEW },

@@ -33,6 +33,7 @@ const appRoutes: RouteObject[] = [
       { path: "templates", lazy: page(() => import("@/features/catalog/templates-page")), handle: { crumb: "Inspection templates" } },
     ],
   },
+  { path: "registered-users", lazy: page(() => import("@/features/registered-users/registered-users-page")), handle: { crumb: "Registered users" } },
   { path: "sellers", lazy: page(() => import("@/features/sellers/sellers-page")), handle: { crumb: "Sellers" } },
   { path: "buyers", lazy: page(() => import("@/features/buyers/buyers-page")), handle: { crumb: "Buyers" } },
   {
