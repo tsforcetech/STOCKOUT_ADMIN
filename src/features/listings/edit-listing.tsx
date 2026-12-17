@@ -59,7 +59,7 @@ export function listingEditMessage(e: unknown): string {
   return fields.length ? `${base} ${fields.join("; ")}` : base;
 }
 
-const RESULT: Record<string, string> = {
+export const RESULT: Record<string, string> = {
   APPROVAL_REQUIRED: "Saved as a new version. It goes to review before buyers see it; the live listing stays as it was until then.",
   PUBLICATION_REQUIRED: "Saved and approved. Publish it from the listing to make it live.",
   PUBLISHED_ACTIVE: "Saved. The change is live.",
@@ -78,7 +78,7 @@ const STATUS_OPTIONS: { value: "" | AdminListingTargetStatus; label: string }[] 
 
 type Img = { fileAssetId: string; url: string | null; isNew: boolean };
 
-interface Form {
+export interface Form {
   title: string;
   description: string;
   keyFeatures: string[];
@@ -115,7 +115,7 @@ const num = (n: number | null | undefined) => (n == null ? "" : String(n));
 const decOrNull = (v: string) => (v.trim() === "" ? null : Number(v));
 
 /** The values the listing has now: the candidate (draft) version when there is one, else the live one. */
-function initial(d: AdminListingDetailResponse): Omit<Form, "reason" | "publish" | "status"> {
+export function initial(d: AdminListingDetailResponse): Omit<Form, "reason" | "publish" | "status"> {
   const v = d.currentDraftVersion ?? d.publishedVersion;
   const media = d.media.filter((m) => m.mediaType.toUpperCase() === "IMAGE").sort((a, b) => a.displayOrder - b.displayOrder);
   return {

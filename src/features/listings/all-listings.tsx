@@ -2,7 +2,7 @@ import * as React from "react";
 import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { ArrowRightIcon, PencilSimpleIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon, CheckIcon, XCircleIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, PencilSimpleIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon, CheckIcon, XCircleIcon, FileXlsIcon } from "@phosphor-icons/react";
 import { BulkBar, BulkButton, SectionCard, Toolbar, RefreshButton, RowAction } from "@/components/common/section-card";
 import { FilterPills } from "@/components/common/filter-pills";
 import { StatCards, type StatItem } from "@/components/common/stat-cards";
@@ -29,6 +29,7 @@ import { listingKeys } from "./queries";
 import { BulkModerationDialog, type BulkMode, type BulkTarget } from "./bulk-actions";
 import { EditListingDialog } from "./edit-listing";
 import { BulkEditDialog, JobProgress, rememberedJob, useBulkJob } from "./bulk-edit";
+import { ExcelUpdateDialog } from "./excel-update/excel-update-dialog";
 
 /** Quick views over the F2-A filters. `null` = no filter. */
 const VIEWS: Array<{ key: string; label: string; status?: AdminListingStatus; moderationStatus?: AdminListingModerationStatus }> = [
@@ -168,6 +169,7 @@ export function AllListings() {
   const selectedIds = items.filter((i) => selection[i.listingId]).map((i) => i.listingId);
   const [editing, setEditing] = React.useState<string | null>(null);
   const [bulkEditOpen, setBulkEditOpen] = React.useState(false);
+  const [excelOpen, setExcelOpen] = React.useState(false);
   const [jobId, setJobId] = React.useState<string | null>(() => rememberedJob.get());
   const job = useBulkJob(jobId);
   const selected: BulkTarget[] = items
@@ -366,6 +368,11 @@ export function AllListings() {
                   </button>
                 ))}
               </div>
+              {canBulkEdit && (
+                <Button variant="secondary" size="sm" onClick={() => setExcelOpen(true)}>
+                  <FileXlsIcon /> Excel update
+                </Button>
+              )}
               <ExportButton onExport={exportRows} disabled={!items.length} />
               <RefreshButton onClick={() => list.refetch()} spinning={list.isFetching} />
             </>
@@ -432,6 +439,11 @@ export function AllListings() {
                 Edit Selected
               </BulkButton>
             )}
+            {canBulkEdit && (
+              <BulkButton icon={<FileXlsIcon />} onClick={() => setExcelOpen(true)}>
+                Update in Excel
+              </BulkButton>
+            )}
           </BulkBar>
         )}
       </SectionCard>
@@ -448,6 +460,7 @@ export function AllListings() {
           }}
         />
       )}
+      {canBulkEdit && <ExcelUpdateDialog listingIds={selectedIds} open={excelOpen} onOpenChange={setExcelOpen} />}
       {bulkMode && <BulkModerationDialog mode={dialog.mode} targets={selected} open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />}
     </>
   );

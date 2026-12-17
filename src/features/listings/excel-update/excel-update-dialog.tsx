@@ -1,0 +1,424 @@
+import * as React from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { DownloadSimpleIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
+import { Badge, Checkbox } from "@/components/ui/misc";
+import { FormField } from "@/components/forms/form-field";
+import { isApiError } from "@/lib/api/errors";
+import { downloadCsv, toCsv } from "@/lib/utils/csv";
+import { formatNumber } from "@/lib/utils/format";
+import { newId } from "@/lib/utils/id";
+import type { AdminListingDetailResponse } from "@/api/types/admin-listing-edit";
+import { adminListingKeys, adminListingsService } from "@/services/admin-listings.service";
+import { useBrandsQuery, useConditionsQuery, useGradesQuery, useUnitsQuery } from "@/features/catalog/lib/queries";
+import { Notice } from "../shared";
+import { listingKeys } from "../queries";
+import { RESULT, listingEditMessage } from "../edit-listing";
+import { COLUMNS, MAX_ROWS, SHEET_NAME, describeChanges, makeLookup, mapLimit, parseSheet, planRow, toRow, type Cell, type Lookups, type RowChanges, type SheetRow } from "./sheet";
+
+/** Requests in flight at once, for reading listings and for saving them. */
+const PARALLEL = 3;
+
+function useLookups(enabled: boolean): { lookups: Lookups; ready: boolean } {
+  const brands = useBrandsQuery(enabled);
+  const conditions = useConditionsQuery(enabled);
+  const grades = useGradesQuery(enabled);
+  const units = useUnitsQuery(enabled);
+  const lookups = React.useMemo<Lookups>(
+    () => ({
+      brand: makeLookup((brands.data ?? []).map((b) => ({ id: b.brandId, name: b.name }))),
+      condition: makeLookup((conditions.data ?? []).map((c) => ({ id: c.conditionId, name: c.name }))),
+      grade: makeLookup((grades.data ?? []).map((g) => ({ id: g.gradeId, name: g.name }))),
+      unit: makeLookup(
+        (units.data ?? []).map((u) => ({
+          id: u.unitId,
+          name: u.symbol && u.symbol !== u.name ? `${u.name} (${u.symbol})` : u.name,
+          aliases: [u.name, u.symbol],
+        })),
+      ),
+    }),
+    [brands.data, conditions.data, grades.data, units.data],
+  );
+  // A failed catalog list doesn't block: names then show as IDs and unknown names are reported per row.
+  const settled = [brands, conditions, grades, units].every((q) => !q.isLoading);
+  return { lookups, ready: settled };
+}
+
+type RowState =
+  | { kind: "error"; messages: string[] }
+  | { kind: "missing" }
+  | { kind: "same" }
+  | { kind: "stale"; changes: string[] }
+  | { kind: "ready"; changes: string[]; body: RowChanges; rowVersion: string }
+  | { kind: "saved"; changes: string[]; message: string }
+  | { kind: "failed"; changes: string[]; message: string };
+
+interface ReviewRow {
+  row: SheetRow;
+  listingNumber: string;
+  title: string;
+  state: RowState;
+}
+
+const STATE_LABEL: Record<RowState["kind"], { label: string; tone: "success" | "warning" | "danger" | "neutral" | "info" }> = {
+  ready: { label: "Will update", tone: "info" },
+  same: { label: "No change", tone: "neutral" },
+  stale: { label: "Changed since download", tone: "warning" },
+  missing: { label: "Not found", tone: "danger" },
+  error: { label: "Fix the sheet", tone: "danger" },
+  saved: { label: "Updated", tone: "success" },
+  failed: { label: "Not updated", tone: "danger" },
+};
+
+/** FileReader rather than file.arrayBuffer(), which older browsers (and jsdom) lack. */
+function readBuffer(file: File): Promise<ArrayBuffer> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as ArrayBuffer);
+    r.onerror = () => reject(new Error("The file couldn't be read."));
+    r.readAsArrayBuffer(file);
+  });
+}
+
+async function readXlsx(file: File): Promise<Cell[][]> {
+  if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("Upload the .xlsx file you downloaded from here (Excel workbook).");
+  const { default: readExcelFile } = await import("read-excel-file/universal");
+  const sheets = (await readExcelFile(await readBuffer(file))) as Array<{ sheet: string; data: Cell[][] }>;
+  const sheet = sheets.find((s) => s.sheet.trim().toLowerCase() === SHEET_NAME.toLowerCase()) ?? sheets[0];
+  if (!sheet) throw new Error("The file has no sheets.");
+  return sheet.data;
+}
+
+async function writeXlsx(rows: Cell[][]): Promise<Blob> {
+  const { default: writeExcelFile } = await import("write-excel-file/universal");
+  const head = COLUMNS.map((c) => ({ value: c.header, fontWeight: "bold" as const, backgroundColor: c.locked ? "#E5E7EB" : "#DCFCE7" }));
+  const body = rows.map((r) => r.map((v, i) => (v == null ? null : { value: v as string | number, wrap: COLUMNS[i].key === "description" || COLUMNS[i].key === "keyFeatures", ...(COLUMNS[i].locked ? { backgroundColor: "#F3F4F6" } : {}) })));
+  return writeExcelFile([head, ...body], { sheet: SHEET_NAME, columns: COLUMNS.map((c) => ({ width: c.width ?? 14 })), stickyRowsCount: 1 }).toBlob();
+}
+
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+/**
+ * Excel bulk update. 1) Download the chosen listings as a sheet. 2) Edit it in Excel. 3) Upload: each row is compared
+ * with the listing now and the changes are shown. 4) Apply: one admin edit per changed listing, with the reason.
+ * Rows changed by someone else after the download are skipped (no blind overwrite); a 409 is reported, not retried.
+ */
+export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingIds: string[]; open: boolean; onOpenChange: (open: boolean) => void }) {
+  const qc = useQueryClient();
+  const { lookups, ready } = useLookups(open);
+  const [downloading, setDownloading] = React.useState<{ done: number; total: number } | null>(null);
+  const [downloadError, setDownloadError] = React.useState<string | null>(null);
+  const [reading, setReading] = React.useState<{ done: number; total: number } | null>(null);
+  const [fileErrors, setFileErrors] = React.useState<string[]>([]);
+  const [rows, setRows] = React.useState<ReviewRow[] | null>(null);
+  const [fileName, setFileName] = React.useState("");
+  const [reason, setReason] = React.useState("");
+  const [publish, setPublish] = React.useState(false);
+  const [applying, setApplying] = React.useState<{ done: number; total: number } | null>(null);
+  const [applied, setApplied] = React.useState(false);
+  const fileInput = React.useRef<HTMLInputElement>(null);
+  const busy = !!downloading || !!reading || !!applying;
+
+  React.useEffect(() => {
+    if (!open) {
+      setRows(null);
+      setFileErrors([]);
+      setDownloadError(null);
+      setReason("");
+      setPublish(false);
+      setApplied(false);
+      setFileName("");
+    }
+  }, [open]);
+
+  const fetchDetails = async (ids: string[], onProgress: (done: number) => void) => {
+    let done = 0;
+    return mapLimit(ids, PARALLEL, async (id) => {
+      try {
+        const d = await qc.fetchQuery({ queryKey: adminListingKeys.detail(id), queryFn: ({ signal }) => adminListingsService.detail(id, signal), staleTime: 0 });
+        return { id, d, error: null as unknown };
+      } catch (error) {
+        return { id, d: null as AdminListingDetailResponse | null, error };
+      } finally {
+        onProgress(++done);
+      }
+    });
+  };
+
+  const download = async () => {
+    setDownloadError(null);
+    setDownloading({ done: 0, total: listingIds.length });
+    try {
+      const results = await fetchDetails(listingIds, (done) => setDownloading({ done, total: listingIds.length }));
+      const ok = results.filter((r) => r.d).map((r) => toRow(r.d!, lookups));
+      const failed = results.filter((r) => !r.d).length;
+      if (!ok.length) throw new Error("None of the selected listings could be read. Try again.");
+      saveBlob(await writeXlsx(ok), `stockout-listings-update-${today()}.xlsx`);
+      if (failed) setDownloadError(`${failed} listing${failed === 1 ? "" : "s"} couldn't be read and ${failed === 1 ? "isn't" : "aren't"} in the sheet.`);
+    } catch (e) {
+      setDownloadError(e instanceof Error ? e.message : "The sheet couldn't be created.");
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const upload = async (file: File) => {
+    setRows(null);
+    setApplied(false);
+    setFileErrors([]);
+    setFileName(file.name);
+    try {
+      const parsed = parseSheet(await readXlsx(file));
+      setFileErrors(parsed.errors);
+      if (!parsed.rows.length || parsed.rows.length > MAX_ROWS) return;
+      setReading({ done: 0, total: parsed.rows.length });
+      const details = await fetchDetails(
+        parsed.rows.map((r) => r.listingId),
+        (done) => setReading({ done, total: parsed.rows.length }),
+      );
+      setRows(
+        parsed.rows.map((row, i): ReviewRow => {
+          const d = details[i].d;
+          if (!d) return { row, listingNumber: "", title: "", state: { kind: "missing" } };
+          const base = { row, listingNumber: d.listingNumber, title: (d.currentDraftVersion ?? d.publishedVersion)?.title ?? "" };
+          const plan = planRow(d, row, lookups);
+          if (plan.errors.length) return { ...base, state: { kind: "error", messages: plan.errors } };
+          if (!Object.keys(plan.changes).length) return { ...base, state: { kind: "same" } };
+          const changes = describeChanges(d, plan.changes, lookups);
+          // Someone (seller or admin) changed the listing after the download: skip rather than overwrite their change.
+          if (row.version && row.version !== d.rowVersion) return { ...base, state: { kind: "stale", changes } };
+          return { ...base, state: { kind: "ready", changes, body: plan.changes, rowVersion: d.rowVersion } };
+        }),
+      );
+    } catch (e) {
+      setFileErrors([e instanceof Error ? e.message : "The file couldn't be read."]);
+    } finally {
+      setReading(null);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+  };
+
+  const ready_ = rows?.filter((r) => r.state.kind === "ready") ?? [];
+
+  const apply = async () => {
+    if (!rows || !ready_.length || !reason.trim()) return;
+    const total = ready_.length;
+    let done = 0;
+    setApplying({ done, total });
+    const next = [...rows];
+    await mapLimit(
+      rows.map((r, i) => ({ r, i })).filter(({ r }) => r.state.kind === "ready"),
+      PARALLEL,
+      async ({ r, i }) => {
+        const s = r.state as Extract<RowState, { kind: "ready" }>;
+        try {
+          const res = await adminListingsService.edit(r.row.listingId, { ...s.body, reason: reason.trim(), rowVersion: s.rowVersion, ...(publish ? { publishIfEligible: true } : {}) }, `admin_lst_xlsx_${newId()}`);
+          next[i] = { ...r, state: { kind: "saved", changes: s.changes, message: RESULT[res.resultingState] ?? res.resultingStateMessage ?? "Saved." } };
+        } catch (e) {
+          const message = isApiError(e) && e.status === 409 ? "Someone changed this listing while the update ran. Download the sheet again for this listing." : listingEditMessage(e);
+          next[i] = { ...r, state: { kind: "failed", changes: s.changes, message } };
+        } finally {
+          setApplying({ done: ++done, total });
+          setRows([...next]);
+        }
+      },
+    );
+    setApplying(null);
+    setApplied(true);
+    await qc.invalidateQueries({ queryKey: listingKeys.all });
+  };
+
+  const downloadReport = () => {
+    if (!rows) return;
+    const csv = toCsv(rows, [
+      { header: "Excel row", value: (r) => r.row.rowNumber },
+      { header: "Listing number", value: (r) => r.listingNumber },
+      { header: "Title", value: (r) => r.title },
+      { header: "Result", value: (r) => STATE_LABEL[r.state.kind].label },
+      { header: "Changes", value: (r) => ("changes" in r.state ? r.state.changes.join("\n") : "") },
+      { header: "Details", value: (r) => ("message" in r.state ? r.state.message : "messages" in r.state ? r.state.messages.join("\n") : r.state.kind === "stale" ? "Changed after the download; not updated. Download the sheet again." : "") },
+    ]);
+    downloadCsv(`stockout-listings-update-result-${today()}.csv`, csv);
+  };
+
+  const counts = (rows ?? []).reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.state.kind]: (acc[r.state.kind] ?? 0) + 1 }), {});
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+      <DialogContent
+        size="xl"
+        title="Update listings from Excel"
+        description="Download the listings, change any cells in Excel, then upload the file. You see every change before anything is saved."
+        footer={
+          applied ? (
+            <>
+              <Button variant="secondary" onClick={downloadReport}>
+                <DownloadSimpleIcon /> Download result
+              </Button>
+              <Button onClick={() => onOpenChange(false)}>Close</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" disabled={busy} onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button variant="action" loading={!!applying} disabled={!ready_.length || !reason.trim() || busy} onClick={() => void apply()}>
+                {ready_.length ? `Update ${formatNumber(ready_.length)} listing${ready_.length === 1 ? "" : "s"}` : "Update listings"}
+              </Button>
+            </>
+          )
+        }
+      >
+        <div className="space-y-5">
+          <section className="space-y-2">
+            <h3 className="font-heading text-sm font-bold text-foreground">1. Download</h3>
+            <p className="text-sm text-muted-foreground">
+              {listingIds.length
+                ? `${formatNumber(listingIds.length)} listing${listingIds.length === 1 ? "" : "s"} selected. The sheet has their current title, description, key features, brand, condition, grade, unit, price, stock, size, delivery options, location and expiry.`
+                : "Select listings in the table first (tick the boxes, or select all on the page)."}{" "}
+              Grey columns identify the listing: don't change them. Category details, category and photos stay in the Edit window.
+            </p>
+            <Button variant="secondary" size="sm" disabled={!listingIds.length || busy || !ready} loading={!!downloading} onClick={() => void download()}>
+              <DownloadSimpleIcon /> {downloading ? `Reading ${downloading.done} of ${downloading.total}…` : "Download Excel"}
+            </Button>
+            {downloadError && <Notice tone="warning">{downloadError}</Notice>}
+          </section>
+
+          <section className="space-y-2 border-t border-border pt-4">
+            <h3 className="font-heading text-sm font-bold text-foreground">2. Upload the edited file</h3>
+            <p className="text-sm text-muted-foreground">Up to {MAX_ROWS} listings per file. Empty cells clear optional fields; to leave a field as it is, keep its value or remove the whole column.</p>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              className="sr-only"
+              aria-label="Upload edited Excel file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void upload(file);
+              }}
+            />
+            <Button variant="secondary" size="sm" disabled={busy || !ready || applied} loading={!!reading} onClick={() => fileInput.current?.click()}>
+              <UploadSimpleIcon /> {reading ? `Checking ${reading.done} of ${reading.total}…` : fileName ? "Upload another file" : "Upload Excel"}
+            </Button>
+            {fileName && !reading && <p className="text-xs text-muted-foreground">{fileName}</p>}
+            {fileErrors.length > 0 && (
+              <Notice tone="danger" title="Check the file">
+                <ul className="list-disc space-y-0.5 pl-5">
+                  {fileErrors.slice(0, 10).map((m) => (
+                    <li key={m}>{m}</li>
+                  ))}
+                  {fileErrors.length > 10 && <li>…and {fileErrors.length - 10} more.</li>}
+                </ul>
+              </Notice>
+            )}
+          </section>
+
+          {rows && (
+            <section className="space-y-3 border-t border-border pt-4">
+              <h3 className="font-heading text-sm font-bold text-foreground">3. Review {applied ? "the result" : "the changes"}</h3>
+              <div className="flex flex-wrap gap-2 text-xs" aria-label="Summary">
+                {(Object.keys(STATE_LABEL) as RowState["kind"][])
+                  .filter((k) => counts[k])
+                  .map((k) => (
+                    <Badge key={k} tone={STATE_LABEL[k].tone}>
+                      {STATE_LABEL[k].label}: {counts[k]}
+                    </Badge>
+                  ))}
+              </div>
+              {applying && (
+                <div className="space-y-1" role="status">
+                  <p className="text-sm">
+                    Updating {applying.done} of {applying.total}…
+                  </p>
+                  <div className="h-2 overflow-hidden rounded bg-surface-muted">
+                    <div className="h-full bg-primary transition-all" style={{ width: `${(applying.done / Math.max(applying.total, 1)) * 100}%` }} />
+                  </div>
+                </div>
+              )}
+              <div className="max-h-[45vh] overflow-auto rounded-md border border-border">
+                <table className="w-full text-left text-sm">
+                  <caption className="sr-only">Changes per listing</caption>
+                  <thead className="sticky top-0 bg-surface-muted text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 font-medium">Row</th>
+                      <th className="px-3 py-2 font-medium">Listing</th>
+                      <th className="px-3 py-2 font-medium">Result</th>
+                      <th className="px-3 py-2 font-medium">Changes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r) => {
+                      const s = r.state;
+                      return (
+                        <tr key={r.row.listingId} className="border-t border-border align-top">
+                          <td className="px-3 py-2 tabular-nums text-muted-foreground">{r.row.rowNumber}</td>
+                          <td className="px-3 py-2">
+                            <div className="font-mono text-xs">{r.listingNumber || r.row.listingId}</div>
+                            <div className="max-w-56 truncate text-xs text-muted-foreground">{r.title}</div>
+                          </td>
+                          <td className="px-3 py-2">
+                            <Badge tone={STATE_LABEL[s.kind].tone}>{STATE_LABEL[s.kind].label}</Badge>
+                          </td>
+                          <td className="px-3 py-2 text-xs">
+                            {"changes" in s && (
+                              <ul className="space-y-0.5">
+                                {s.changes.map((c) => (
+                                  <li key={c} className="break-words">
+                                    {c}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {s.kind === "error" && (
+                              <ul className="space-y-0.5 text-danger">
+                                {s.messages.map((m) => (
+                                  <li key={m}>{m}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {s.kind === "missing" && <span className="text-danger">This listing couldn't be found or read.</span>}
+                            {s.kind === "stale" && <p className="mt-1 text-warning">Changed after you downloaded the sheet, so it won't be updated. Download the sheet again for this listing.</p>}
+                            {(s.kind === "saved" || s.kind === "failed") && <p className={s.kind === "failed" ? "mt-1 text-danger" : "mt-1 text-muted-foreground"}>{s.message}</p>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {!applied && ready_.length > 0 && (
+                <div className="space-y-3">
+                  <FormField label="Reason" htmlFor="xlsx-reason" required hint="Saved in each listing's history. The sellers are notified.">
+                    <Textarea id="xlsx-reason" rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
+                  </FormField>
+                  <label className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={publish} onCheckedChange={(v) => setPublish(v === true)} aria-label="Publish if eligible" />
+                    Publish straight away where the server allows it
+                  </label>
+                  <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">
+                    Stock changes apply directly. Any other change creates a new version of the listing, which may go through review before buyers see it, unless it is published straight away. Each row's result says what happened.
+                  </p>
+                </div>
+              )}
+              {applied && <Notice>Done. Download the result to keep a record, or fix the rows marked “Not updated” in Excel and upload again.</Notice>}
+            </section>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
