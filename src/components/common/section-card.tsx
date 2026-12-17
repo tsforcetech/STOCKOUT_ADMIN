@@ -22,14 +22,14 @@ export function Toolbar({ left, right, className }: { left?: React.ReactNode; ri
 }
 
 /** Figma refresh icon button (square, bordered). */
-export function RefreshButton({ onClick, spinning, label = "Refresh" }: { onClick: () => void; spinning?: boolean; label?: string }) {
+export function RefreshButton({ onClick, spinning, label = "Refresh", className }: { onClick: () => void; spinning?: boolean; label?: string; className?: string }) {
   return (
     <Tooltip content={label}>
       <button
         type="button"
         onClick={onClick}
         aria-label={label}
-        className="flex size-[38px] cursor-pointer items-center justify-center rounded-md border border-secondary-border bg-surface text-foreground transition-colors hover:bg-surface-muted"
+        className={cn("flex size-[38px] shrink-0 cursor-pointer items-center justify-center rounded-md border border-secondary-border bg-surface text-foreground transition-colors hover:bg-surface-muted", className)}
       >
         <ArrowsClockwiseIcon className={cn("size-[18px]", spinning && "animate-spin")} />
       </button>

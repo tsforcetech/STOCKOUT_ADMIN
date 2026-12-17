@@ -3,7 +3,7 @@ import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { ArrowRightIcon, PencilSimpleIcon, ClockIcon, ImageIcon, PackageIcon, RocketLaunchIcon, StorefrontIcon, SquaresFourIcon, ListBulletsIcon, XIcon, CheckIcon, XCircleIcon, FileXlsIcon } from "@phosphor-icons/react";
-import { BulkBar, BulkButton, SectionCard, Toolbar, RefreshButton, RowAction } from "@/components/common/section-card";
+import { BulkBar, BulkButton, SectionCard, RefreshButton, RowAction } from "@/components/common/section-card";
 import { FilterPills } from "@/components/common/filter-pills";
 import { StatCards, type StatItem } from "@/components/common/stat-cards";
 import { StatusBadge } from "@/components/common/status-badge";
@@ -299,11 +299,10 @@ export function AllListings() {
           onChange={(v) => setState({ view: v }, { resetPage: true })}
           items={VIEWS.map((v) => ({ value: v.key, label: v.label, count: v.key === "ready" ? ready.data?.totalCount : undefined, highlight: v.key === "ready" }))}
         />
-        <Toolbar
-          left={
-            <>
-              <SearchInput value={search} onChange={setSearch} placeholder="Search title, LST number or listing ID…" />
-              <NativeSelect className="h-[38px] w-full sm:w-52" value={state.seller} onChange={(e) => setState({ seller: e.target.value }, { resetPage: true })} aria-label="Seller" searchPlaceholder="Search sellers…">
+        {/* One row of equal-height (40px) controls: filters on the left, view and actions on the right; wraps cleanly. */}
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <SearchInput className="sm:w-auto sm:min-w-64 sm:flex-1" value={search} onChange={setSearch} placeholder="Search title, LST number or listing ID…" />
+              <NativeSelect className="h-10 w-full sm:w-48" value={state.seller} onChange={(e) => setState({ seller: e.target.value }, { resetPage: true })} aria-label="Seller" searchPlaceholder="Search sellers…">
                 <option value="">All sellers</option>
                 {(sellers.data ?? [])
                   .slice()
@@ -314,7 +313,7 @@ export function AllListings() {
                     </option>
                   ))}
               </NativeSelect>
-              <NativeSelect className="h-[38px] w-full sm:w-56" value={state.category} onChange={(e) => setState({ category: e.target.value }, { resetPage: true })} aria-label="Category" searchPlaceholder="Search categories…">
+              <NativeSelect className="h-10 w-full sm:w-48" value={state.category} onChange={(e) => setState({ category: e.target.value }, { resetPage: true })} aria-label="Category" searchPlaceholder="Search categories…">
                 <option value="">All categories</option>
                 {(categories.data ?? [])
                   .slice()
@@ -325,14 +324,11 @@ export function AllListings() {
                     </option>
                   ))}
               </NativeSelect>
-            </>
-          }
-          right={
-            <>
               {hasFilters && (
                 <Button
                   variant="ghost"
                   size="sm"
+                  className="h-10"
                   onClick={() => {
                     setSearch("");
                     setState({ q: "", seller: "", category: "" }, { resetPage: true });
@@ -341,14 +337,15 @@ export function AllListings() {
                   <XIcon /> Clear
                 </Button>
               )}
-              <NativeSelect className="h-[38px] w-44" value={state.sort} onChange={(e) => setState({ sort: e.target.value }, { resetPage: true })} aria-label="Sort">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+              <NativeSelect className="h-10 w-44" value={state.sort} onChange={(e) => setState({ sort: e.target.value }, { resetPage: true })} aria-label="Sort">
                 {SORTS.map(([v, l]) => (
                   <option key={v} value={v}>
                     {l}
                   </option>
                 ))}
               </NativeSelect>
-              <div className="flex rounded-md border border-border p-0.5" role="group" aria-label="Layout">
+              <div className="flex h-10 items-center rounded-md border border-border p-0.5" role="group" aria-label="Layout">
                 {(
                   [
                     ["list", "List view", ListBulletsIcon],
@@ -362,22 +359,21 @@ export function AllListings() {
                     aria-pressed={state.layout === key}
                     title={label}
                     onClick={() => setState({ layout: key })}
-                    className={cn("flex size-8 cursor-pointer items-center justify-center rounded", state.layout === key ? "bg-foreground text-surface" : "text-muted-foreground hover:text-foreground")}
+                    className={cn("flex size-[34px] cursor-pointer items-center justify-center rounded", state.layout === key ? "bg-foreground text-surface" : "text-muted-foreground hover:text-foreground")}
                   >
                     <Icon className="size-4" />
                   </button>
                 ))}
               </div>
-              {canBulkEdit && (
-                <Button variant="secondary" size="sm" onClick={() => setExcelOpen(true)}>
-                  <FileXlsIcon /> Excel update
-                </Button>
-              )}
-              <ExportButton onExport={exportRows} disabled={!items.length} />
-              <RefreshButton onClick={() => list.refetch()} spinning={list.isFetching} />
-            </>
-          }
-        />
+            {canBulkEdit && (
+              <Button variant="secondary" className="h-10 px-3 text-sm" onClick={() => setExcelOpen(true)}>
+                <FileXlsIcon className="size-5" /> Excel update
+              </Button>
+            )}
+            <ExportButton className="h-10 px-3 text-sm" onExport={exportRows} disabled={!items.length} />
+            <RefreshButton className="size-10" onClick={() => list.refetch()} spinning={list.isFetching} />
+          </div>
+        </div>
 
         {job.data && (
           <div className="mb-3">
