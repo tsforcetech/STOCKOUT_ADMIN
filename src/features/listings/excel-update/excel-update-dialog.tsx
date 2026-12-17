@@ -126,7 +126,7 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
   const [rows, setRows] = React.useState<ReviewRow[] | null>(null);
   const [fileName, setFileName] = React.useState("");
   const [reason, setReason] = React.useState("");
-  const [publish, setPublish] = React.useState(false);
+  const [publish, setPublish] = React.useState(true);
   const [applying, setApplying] = React.useState<{ done: number; total: number } | null>(null);
   const [applied, setApplied] = React.useState(false);
   const fileInput = React.useRef<HTMLInputElement>(null);
@@ -138,7 +138,7 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
       setFileErrors([]);
       setDownloadError(null);
       setReason("");
-      setPublish(false);
+      setPublish(true);
       setApplied(false);
       setFileName("");
     }
@@ -407,7 +407,7 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
                   </FormField>
                   <label className="flex items-center gap-2 text-sm">
                     <Checkbox checked={publish} onCheckedChange={(v) => setPublish(v === true)} aria-label="Publish if eligible" />
-                    Publish straight away where the server allows it
+                    Publish straight away (admin changes go live without the seller once the backend supports it)
                   </label>
                   <p className="rounded-md bg-surface-muted px-3 py-2 text-xs text-muted-foreground">
                     Stock changes apply directly. Any other change is saved as a draft update: buyers keep seeing the live listing until the seller submits the update and you approve and publish it. Each row's result says what happened.

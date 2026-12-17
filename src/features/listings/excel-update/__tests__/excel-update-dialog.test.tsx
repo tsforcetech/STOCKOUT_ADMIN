@@ -84,7 +84,7 @@ describe("Excel listing update", () => {
     expect(await within(dlg).findByText("Updated")).toBeInTheDocument();
     const patches = calls.filter((c) => c.method === "PATCH");
     expect(patches).toHaveLength(1);
-    expect(patches[0].body).toEqual({ description: "New description from Excel", reason: "Catalogue clean-up", rowVersion: "AAAAAAAAB9E=" });
+    expect(patches[0].body).toEqual({ description: "New description from Excel", reason: "Catalogue clean-up", rowVersion: "AAAAAAAAB9E=", publishIfEligible: true });
     expect(patches[0].headers.get("X-Idempotency-Key")).toBeTruthy();
   });
 });

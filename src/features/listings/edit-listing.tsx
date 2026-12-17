@@ -379,7 +379,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   });
 
   React.useEffect(() => {
-    if (d) setF({ ...initial(d), status: "", reason: "", publish: false });
+    if (d) setF({ ...initial(d), status: "", reason: "", publish: true });
   }, [d]);
   React.useEffect(() => {
     if (open) {
@@ -710,7 +710,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
                 )}
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox checked={f.publish} onCheckedChange={(v) => set({ publish: v === true })} aria-label="Publish if eligible" />
-                  Publish straight away if the server allows it
+                  Publish straight away (admin changes go live without the seller once the backend supports it)
                 </label>
                 <FormField label="Reason" htmlFor="le-reason" required hint="Kept in the listing's history.">
                   <Textarea id="le-reason" rows={2} maxLength={1000} value={f.reason} onChange={txt("reason")} />

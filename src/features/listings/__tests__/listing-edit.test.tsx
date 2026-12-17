@@ -79,7 +79,7 @@ describe("E9 admin listing edit", () => {
     await userEvent.click(save);
     expect(await within(dlg).findByText("Approval required")).toBeInTheDocument();
     const patch = calls.find((c) => c.method === "PATCH")!;
-    expect(patch.body).toEqual({ price: 120, reason: "Seller-confirmed correction", rowVersion: "AAAAAAAAB9E=" });
+    expect(patch.body).toEqual({ price: 120, reason: "Seller-confirmed correction", rowVersion: "AAAAAAAAB9E=", publishIfEligible: true });
     expect(patch.headers.get("X-Idempotency-Key")).toBeTruthy();
   });
 
@@ -100,7 +100,7 @@ describe("E9 admin listing edit", () => {
     await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Seller asked to clear");
     await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
     expect(await within(dlg).findByText("Approval required")).toBeInTheDocument();
-    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ keyFeatures: [], reason: "Seller asked to clear", rowVersion: "AAAAAAAAB9E=" });
+    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ keyFeatures: [], reason: "Seller asked to clear", rowVersion: "AAAAAAAAB9E=", publishIfEligible: true });
   });
 
   it("v1.4 L4: compare-at price, minimum order, weight and fulfilment flags are sent only when changed; empty clears", async () => {
@@ -133,6 +133,7 @@ describe("E9 admin listing edit", () => {
       selfCollectionEligible: false,
       reason: "Approved listing terms",
       rowVersion: "AAAAAAAAB9E=",
+      publishIfEligible: true,
     });
   });
 
@@ -189,6 +190,7 @@ describe("E9 admin listing edit", () => {
       media: { removeFileAssetIds: ["f1"], primaryFileAssetId: "f2" },
       reason: "Recategorised",
       rowVersion: "AAAAAAAAB9E=",
+      publishIfEligible: true,
     });
   });
 
