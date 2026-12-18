@@ -1,3 +1,4 @@
+import { showVat } from "@/lib/tax";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -124,8 +125,12 @@ export function OrderQuickView({ order, onClose }: { order: AdminOrderListItemDt
                   <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl bg-surface-muted p-4">
                     <dt className="text-muted-foreground">Materials</dt>
                     <dd className="text-right">{formatMoney(o.aggregateMaterialAmount, cur)}</dd>
-                    <dt className="text-muted-foreground">VAT</dt>
-                    <dd className="text-right">{formatMoney(o.applicableMaterialVat, cur)}</dd>
+                    {showVat(o.applicableMaterialVat) && (
+                      <>
+                        <dt className="text-muted-foreground">VAT</dt>
+                        <dd className="text-right">{formatMoney(o.applicableMaterialVat, cur)}</dd>
+                      </>
+                    )}
                     <dt className="text-muted-foreground">Delivery</dt>
                     <dd className="text-right">{formatMoney(o.deliveryAmount + o.deliveryVatAmount, cur)}</dd>
                     <dt className="font-medium text-foreground">Total</dt>

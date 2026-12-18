@@ -1,3 +1,4 @@
+import { showVat } from "@/lib/tax";
 import * as React from "react";
 import { Link, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -424,7 +425,7 @@ export default function OrderDetailPage() {
               columns={3}
               items={[
                 { label: "Materials", value: formatMoney(o.aggregateMaterialAmount, cur) },
-                { label: "VAT", value: formatMoney(o.applicableMaterialVat + o.deliveryVatAmount, cur) },
+                ...(showVat(o.applicableMaterialVat + o.deliveryVatAmount) ? [{ label: "VAT", value: formatMoney(o.applicableMaterialVat + o.deliveryVatAmount, cur) }] : []),
                 { label: "Delivery", value: formatMoney(o.deliveryAmount, cur) },
                 { label: "Total", value: <span className="font-bold">{formatMoney(o.totalPayableAmount, cur)}</span> },
               ]}
@@ -532,8 +533,8 @@ export function DeliveryPricing({ b }: { b: AdminDeliveryPricingBreakdownDto }) 
         items={[
           { label: b.providerFareFils != null ? `Provider charge (${formatNumber(b.providerFareFils)} fils)` : "Provider charge", value: money(b.providerDeliveryCharge) },
           { label: `StockOut markup${b.stockoutMarkupPercent != null ? ` (${formatNumber(b.stockoutMarkupPercent)}%)` : ""}`, value: money(b.stockoutMarkupAmount) },
-          { label: "Buyer pays (incl. VAT)", value: <span className="font-bold">{money(b.customerDeliveryCharge ?? b.totalDeliveryGrossAmount)}</span> },
-          { label: "Of which VAT", value: money(b.deliveryVatAmount) },
+          { label: showVat(b.deliveryVatAmount) ? "Buyer pays (incl. VAT)" : "Buyer pays", value: <span className="font-bold">{money(b.customerDeliveryCharge ?? b.totalDeliveryGrossAmount)}</span> },
+          ...(showVat(b.deliveryVatAmount) ? [{ label: "Of which VAT", value: money(b.deliveryVatAmount) }] : []),
         ]}
       />
       {b.subOrders.length > 1 && (

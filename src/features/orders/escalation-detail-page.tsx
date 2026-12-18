@@ -1,3 +1,4 @@
+import { showVat } from "@/lib/tax";
 import * as React from "react";
 import { Link, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -149,7 +150,7 @@ export default function EscalationDetailPage() {
                 { label: "Seller", value: so.sellerLegalName || so.sellerTradingName || e.sellerName || "—" },
                 { label: "Status", value: `${so.status} · ${so.fulfillmentStatus}` },
                 { label: "Material subtotal", value: formatMoney(so.materialSubtotal, cur) },
-                { label: "VAT", value: formatMoney(so.applicableMaterialVat, cur) },
+                ...(showVat(so.applicableMaterialVat) ? [{ label: "VAT", value: formatMoney(so.applicableMaterialVat, cur) }] : []),
                 { label: "Sub-order total", value: formatMoney(so.subOrderTotal, cur) },
                 { label: "Items", value: String(so.items?.length ?? 0) },
                 ...(so.sellerRejectionReason ? [{ label: "Seller rejection reason", value: so.sellerRejectionReason, full: true }] : []),

@@ -1,3 +1,4 @@
+import { showVat } from "@/lib/tax";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -122,9 +123,9 @@ export function Rev01RefundCheck({ orderId, subOrderId, currency = "AED" }: { or
           <dl className="space-y-1 text-sm">
             <dt className="font-medium text-foreground">Buyer</dt>
             <Row label="Materials" value={fmt(r.buyerMaterialRefund)} />
-            <Row label="VAT on materials" value={fmt(r.buyerMaterialVatRefund)} />
+            {showVat(r.buyerMaterialVatRefund) && <Row label="VAT on materials" value={fmt(r.buyerMaterialVatRefund)} />}
             <Row label="Delivery" value={fmt(r.buyerDeliveryRefund)} />
-            <Row label="VAT on delivery" value={fmt(r.buyerDeliveryVatRefund)} />
+            {showVat(r.buyerDeliveryVatRefund) && <Row label="VAT on delivery" value={fmt(r.buyerDeliveryVatRefund)} />}
             {r.restockingFeeChargedToBuyer > 0 && <Row label="Restocking fee" value={`−${fmt(r.restockingFeeChargedToBuyer)}`} />}
             <Row label="Total refund" value={fmt(r.buyerTotalRefund)} strong />
           </dl>
@@ -133,9 +134,9 @@ export function Rev01RefundCheck({ orderId, subOrderId, currency = "AED" }: { or
               Seller {r.preserveSellerPayout ? <Badge tone="success">Payout kept</Badge> : <Badge tone="warning">Payout adjusted</Badge>}
             </dt>
             <Row label="Materials credit" value={fmt(r.sellerMaterialCreditAdjustment)} />
-            <Row label="VAT credit" value={fmt(r.sellerVatCreditAdjustment)} />
+            {showVat(r.sellerVatCreditAdjustment) && <Row label="VAT credit" value={fmt(r.sellerVatCreditAdjustment)} />}
             <Row label="Service charge credit" value={fmt(r.serviceChargeCreditAdjustment)} />
-            <Row label="Service charge VAT credit" value={fmt(r.serviceChargeVatCreditAdjustment)} />
+            {showVat(r.serviceChargeVatCreditAdjustment) && <Row label="Service charge VAT credit" value={fmt(r.serviceChargeVatCreditAdjustment)} />}
             {!!r.restockingFeeCreditedToSeller && <Row label="Restocking fee to seller" value={fmt(r.restockingFeeCreditedToSeller)} />}
             {!!r.sellerCarrierSetOffAmount && <Row label="Carrier cost set off" value={fmt(r.sellerCarrierSetOffAmount)} />}
           </dl>

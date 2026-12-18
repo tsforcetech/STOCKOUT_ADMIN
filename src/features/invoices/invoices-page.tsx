@@ -1,3 +1,4 @@
+import { showVat, VAT_ENABLED } from "@/lib/tax";
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ import { formatUtcDateTime } from "@/features/team/utc";
 
 export const DOC_TYPES: Array<[string, string]> = [
   ["SELLER_MATERIALS_TAX_INVOICE", "Seller tax invoice"],
-  ["SELLER_MATERIALS_COMMERCIAL_INVOICE", "Seller commercial invoice (no VAT)"],
+  ["SELLER_MATERIALS_COMMERCIAL_INVOICE", VAT_ENABLED ? "Seller commercial invoice (no VAT)" : "Seller commercial invoice"],
   ["STOCKOUT_DELIVERY_TAX_INVOICE", "StockOut delivery invoice"],
   ["STOCKOUT_SERVICE_CHARGE_INVOICE", "StockOut service charge invoice"],
   ["MATERIALS_CREDIT_NOTE", "Materials credit note"],
@@ -134,6 +135,7 @@ function InvoiceDetail({ id, onOpenChange }: { id: string | null; onOpenChange: 
   const q = useQuery({ queryKey: adminInvoiceKeys.detail(id ?? ""), queryFn: ({ signal }) => adminInvoicesService.detail(id!, signal), enabled: !!id });
   const [busy, setBusy] = React.useState<string | null>(null);
   const d = q.data;
+  const vatCol = !!d && (showVat(d.totalVat) || d.lines.some((l) => showVat(l.vatAmount)));
   const run = async (kind: string, fn: () => Promise<unknown>, ok: string) => {
     setBusy(kind);
     try {
@@ -212,7 +214,7 @@ function InvoiceDetail({ id, onOpenChange }: { id: string | null; onOpenChange: 
                     <th className="px-2 py-1.5 font-medium">Description</th>
                     <th className="px-2 py-1.5 text-right font-medium">Qty</th>
                     <th className="px-2 py-1.5 text-right font-medium">Net</th>
-                    <th className="px-2 py-1.5 text-right font-medium">VAT</th>
+                    {vatCol && <th className="px-2 py-1.5 text-right font-medium">VAT</th>}
                     <th className="px-2 py-1.5 text-right font-medium">Gross</th>
                     <th className="px-2 py-1.5 text-right font-medium">Credited</th>
                   </tr>
@@ -226,9 +228,11 @@ function InvoiceDetail({ id, onOpenChange }: { id: string | null; onOpenChange: 
                         {formatNumber(l.quantity)} {l.unitOfMeasure}
                       </td>
                       <td className="px-2 py-1.5 text-right">{formatMoney(l.netAmount, cur)}</td>
-                      <td className="px-2 py-1.5 text-right">
-                        {formatMoney(l.vatAmount, cur)} ({formatNumber(l.vatRatePercent)}%)
-                      </td>
+                      {vatCol && (
+                        <td className="px-2 py-1.5 text-right">
+                          {formatMoney(l.vatAmount, cur)} ({formatNumber(l.vatRatePercent)}%)
+                        </td>
+                      )}
                       <td className="px-2 py-1.5 text-right">{formatMoney(l.grossAmount, cur)}</td>
                       <td className="px-2 py-1.5 text-right">{l.creditedGrossAmount ? formatMoney(l.creditedGrossAmount, cur) : "—"}</td>
                     </tr>
@@ -240,7 +244,7 @@ function InvoiceDetail({ id, onOpenChange }: { id: string | null; onOpenChange: 
               columns={3}
               items={[
                 { label: "Net", value: formatMoney(d.netSubtotal, cur) },
-                { label: "VAT", value: formatMoney(d.totalVat, cur) },
+                ...(vatCol ? [{ label: "VAT", value: formatMoney(d.totalVat, cur) }] : []),
                 { label: "Total", value: <span className="font-bold">{formatMoney(d.grossTotal, cur)}</span> },
                 { label: "Credited", value: formatMoney(d.creditedGrossTotal, cur) },
                 { label: "Remaining", value: formatMoney(d.remainingGrossBalance, cur) },

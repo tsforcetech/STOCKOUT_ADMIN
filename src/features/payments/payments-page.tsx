@@ -1,3 +1,4 @@
+import { showVat } from "@/lib/tax";
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
@@ -113,20 +114,19 @@ function OrderChecks({
               items={[
                 { label: "Buyer pays", value: money(c.totalBuyerPayable) },
                 {
-                  label: "Materials (excl. VAT)",
+                  label: showVat(c.aggregateMaterialVat) ? "Materials (excl. VAT)" : "Materials",
                   value: money(c.aggregateMaterialAmount),
                 },
-                {
-                  label: "Materials VAT",
-                  value: money(c.aggregateMaterialVat),
-                },
+                ...(showVat(c.aggregateMaterialVat)
+                  ? [{ label: "Materials VAT", value: money(c.aggregateMaterialVat) }]
+                  : []),
                 {
                   label: "Delivery",
-                  value: `${money(c.aggregateDeliveryAmount)} + VAT ${money(c.aggregateDeliveryVat)}`,
+                  value: showVat(c.aggregateDeliveryVat) ? `${money(c.aggregateDeliveryAmount)} + VAT ${money(c.aggregateDeliveryVat)}` : money(c.aggregateDeliveryAmount),
                 },
                 {
                   label: "Platform service charge",
-                  value: `${money(c.totalPlatformServiceCharge)} + VAT ${money(c.totalCommissionVat)}`,
+                  value: showVat(c.totalCommissionVat) ? `${money(c.totalPlatformServiceCharge)} + VAT ${money(c.totalCommissionVat)}` : money(c.totalPlatformServiceCharge),
                 },
                 {
                   label: "Platform keeps",
@@ -455,13 +455,9 @@ function SettlementCheck({
                 label: "Commission deducted",
                 value: formatMoney(s.deductedCommission, s.settlementCurrency),
               },
-              {
-                label: "Commission VAT deducted",
-                value: formatMoney(
-                  s.deductedCommissionVat,
-                  s.settlementCurrency,
-                ),
-              },
+              ...(showVat(s.deductedCommissionVat)
+                ? [{ label: "Commission VAT deducted", value: formatMoney(s.deductedCommissionVat, s.settlementCurrency) }]
+                : []),
             ]}
           />
           <div className="grid gap-4 sm:grid-cols-2">
