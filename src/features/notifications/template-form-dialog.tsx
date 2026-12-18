@@ -15,7 +15,7 @@ import type { NotificationTemplateChannel, NotificationTemplateDataType, Notific
 import type { NotificationTemplateValidationResponse } from "@/api/types/notification-templates";
 import { templateKeys } from "./queries";
 import { ValidationIssues } from "./template-governance";
-import { CHANNEL_LABEL, CHANNEL_RULES, CHANNELS, channelContentIssues, DATA_TYPES, PARAM_NAME_RE, placeholderIssue, PURPOSES, templateErrorCode, templateErrorMessage, usedPlaceholders, type ContentField } from "./template-rules";
+import { accountEmailIssue, CHANNEL_LABEL, CHANNEL_RULES, CHANNELS, channelContentIssues, DATA_TYPES, PARAM_NAME_RE, placeholderIssue, PURPOSES, templateErrorCode, templateErrorMessage, usedPlaceholders, type ContentField } from "./template-rules";
 
 const paramSchema = z.object({
   name: z.string().trim().min(1, "Name is required.").regex(PARAM_NAME_RE, "Start with a letter; letters, digits and _ only."),
@@ -46,6 +46,8 @@ const schema = z
       if (key && seen.has(key)) ctx.addIssue({ code: "custom", path: ["parameters", i, "name"], message: "Parameter names must be unique (case-insensitive)." });
       seen.add(key);
     });
+    const acct = accountEmailIssue(v.templateCode, v.channel, v);
+    if (acct) ctx.addIssue({ code: "custom", path: [!v.bodyText.trim() ? "bodyText" : !v.bodyHtml.trim() ? "bodyHtml" : !v.subject.trim() ? "subject" : "bodyText"], message: acct });
     const ph = placeholderIssue(v, v.parameters.map((p) => p.name.trim()));
     if (ph) ctx.addIssue({ code: "custom", path: ["bodyText"], message: ph });
   });

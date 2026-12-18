@@ -145,3 +145,25 @@ export function templateCodeMessage(code: string): string {
 }
 
 const humanizeCode = (c: string) => c.charAt(0) + c.slice(1).toLowerCase().replace(/_/g, " ") + ".";
+
+/**
+ * Account emails (sign-up code, password reset, sign-in alert, welcome, company invitation) are fetched by the
+ * identity service, which refuses a version without subject, HTML body, text body and parameters. Activating such a
+ * version stops every customer from getting their verification code, so these are required here.
+ */
+export const ACCOUNT_EMAIL_CODES = new Set(["AUTH_EMAIL_VERIFICATION_CODE", "AUTH_PASSWORD_RESET", "AUTH_NEW_SIGN_IN", "AUTH_WELCOME", "COMPANY_INVITATION"]);
+
+export function accountEmailIssue(
+  templateCode: string,
+  channel: string,
+  v: { subject?: string | null; bodyText?: string | null; bodyHtml?: string | null; parameters?: readonly unknown[] | null },
+): string | null {
+  if (channel !== "EMAIL" || !ACCOUNT_EMAIL_CODES.has(templateCode.trim().toUpperCase())) return null;
+  const missing = [
+    !v.subject?.trim() && "subject",
+    !v.bodyHtml?.trim() && "HTML body",
+    !v.bodyText?.trim() && "text body",
+    !v.parameters?.length && "at least one parameter",
+  ].filter(Boolean);
+  return missing.length ? `Account emails need ${missing.join(", ")}. Without them customers can't receive this email (for example the sign-up code).` : null;
+}

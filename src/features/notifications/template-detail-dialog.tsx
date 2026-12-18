@@ -19,7 +19,7 @@ import type { NotificationTemplateSummaryResponse, NotificationTemplateVersionRe
 import { PERMISSIONS as P } from "@/api/types/user-organization";
 import { formatUtcDateTime } from "@/features/team/utc";
 import { templateKeys, useTemplateVersionsQuery } from "./queries";
-import { approvalRequired, CHANNEL_LABEL, templateCodeMessage, isFinancialTemplate, isProtectedTemplate, templateErrorCode, templateErrorMessage } from "./template-rules";
+import { accountEmailIssue, approvalRequired, CHANNEL_LABEL, templateCodeMessage, isFinancialTemplate, isProtectedTemplate, templateErrorCode, templateErrorMessage } from "./template-rules";
 import { TestEmailDialog } from "./template-tools";
 import { TemplateFormDialog, type TemplateFormTarget } from "./template-form-dialog";
 import { ApprovalBadge, approvalState, ReadinessStrip, TemplateAudit, TemplateCompare, TemplateDeliveries, TemplatePreview } from "./template-governance";
@@ -205,9 +205,14 @@ export function TemplateDetailDialog({ template, onOpenChange }: { template: Not
                       </Button>
                     )}
                     {selected.status === "DRAFT" && can(P.NOTIFICATION_TEMPLATES_ACTIVATE) && (
-                      <Button size="sm" onClick={() => setTransition({ kind: "activate", version: selected })}>
+                      <Button size="sm" disabled={!!accountEmailIssue(code, channel, selected)} title={accountEmailIssue(code, channel, selected) ?? undefined} onClick={() => setTransition({ kind: "activate", version: selected })}>
                         <CheckCircleIcon /> Activate
                       </Button>
+                    )}
+                    {selected.status === "DRAFT" && accountEmailIssue(code, channel, selected) && (
+                      <p role="alert" className="w-full text-xs text-danger-soft-foreground" data-testid="account-email-issue">
+                        {accountEmailIssue(code, channel, selected)}
+                      </p>
                     )}
                     {selected.status === "DRAFT" && needsApproval && can(P.NOTIFICATION_TEMPLATES_APPROVE) && approvalState(selected) !== "approved" && (
                       <Button variant="secondary" size="sm" onClick={() => setTransition({ kind: "approve", version: selected })}>
