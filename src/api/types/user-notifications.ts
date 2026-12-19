@@ -22,6 +22,11 @@ export interface UserNotificationDto {
   isRead: boolean;
   readAtUtc: string | null;
   createdAtUtc: string;
+  /** FE18-04 (NI022): grouped events are one entry; itemCount events, last one at updatedAtUtc. Unread badge follows the API count. */
+  documentType?: string | null;
+  groupKey?: string | null;
+  itemCount?: number | null;
+  updatedAtUtc?: string | null;
 }
 
 export interface UserNotificationPageDto {

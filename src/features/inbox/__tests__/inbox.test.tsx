@@ -39,4 +39,16 @@ describe("admin inbox page", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/orders/${ORD}`));
     expect(calls.some((c) => c.method === "POST" && c.url.pathname === "/api/v1/notifications/n1/read")).toBe(true);
   });
+
+  it("FE18-04 NT01: a grouped notification is one entry with its count and last update", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const n = { notificationId: "g1", recipientOrganizationId: null, notificationType: "ADMIN_LISTINGS_PENDING_REVIEW", title: "Listings waiting for review", message: "XYZ Company Dubai submitted listings.", relatedEntityType: null, relatedEntityId: null, navigationTarget: null, scope: "PERSONAL", channel: "IN_APP", deliveryStatus: "DELIVERED", isRead: false, readAtUtc: null, createdAtUtc: "2026-12-19T06:00:00Z", groupKey: "seller-x", itemCount: 12, updatedAtUtc: "2026-12-19T06:25:00Z" };
+    mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: "/api/v1/notifications", respond: () => ({ body: { success: true, data: { items: [n], page: 1, pageSize: 20, totalCount: 1, unreadCount: 1 } } }) },
+    ]);
+    renderWithApp([{ path: "/inbox", element: <InboxPage /> }], "/inbox");
+    expect(await screen.findByTestId("group-count")).toHaveTextContent("12 updates");
+    expect(screen.getByText(/Last update/)).toBeInTheDocument();
+  });
 });

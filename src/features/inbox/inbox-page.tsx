@@ -101,10 +101,17 @@ export default function InboxPage() {
                   >
                     <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.isRead ? "bg-transparent" : "bg-info")} aria-hidden />
                     <span className="min-w-0 flex-1">
-                      <span className={cn("block text-sm text-foreground", !n.isRead && "font-semibold")}>{n.title}</span>
+                      <span className={cn("block text-sm text-foreground", !n.isRead && "font-semibold")}>
+                        {n.title}
+                        {(n.itemCount ?? 0) > 1 && (
+                          <span className="ml-2 rounded-full bg-surface-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground" data-testid="group-count">
+                            {n.itemCount} updates
+                          </span>
+                        )}
+                      </span>
                       <span className="block text-sm text-muted-foreground">{n.message}</span>
                       <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {fmtUtc(n.createdAtUtc)}
+                        {(n.itemCount ?? 0) > 1 && n.updatedAtUtc ? `Last update ${fmtUtc(n.updatedAtUtc)}` : fmtUtc(n.createdAtUtc)}
                         {to ? " · Open" : ""}
                       </span>
                     </span>
