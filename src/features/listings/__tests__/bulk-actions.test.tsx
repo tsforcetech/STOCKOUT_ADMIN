@@ -23,25 +23,28 @@ const routes = [
 ];
 
 describe("Listings → fast approval", () => {
-  it("approves the selected queue items one by one: no-inspection ones are published, inspection ones go to inspection, changed ones are skipped", async () => {
+  it("FE18 LC10: approves the selected queue items in one bulk-decide call and shows each row's server outcome", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
-    const status: Record<string, string> = { [L1]: "UNDER_REVIEW", [L2]: "UNDER_REVIEW", [L3]: "CHANGES_REQUIRED" };
     const { calls } = mockFetch([
       ...sessionRoutes(["catalog:listings:review", "catalog:listings:approve", "catalog:listings:publish"]),
       { method: "GET", path: "/api/v1/admin/catalog/listings/moderation/queue", respond: () => ({ body: { totalCount: 3, page: 1, pageSize: 20, items: [queueItem(L1, "Copper cable"), queueItem(L2, "Fire pump", true), queueItem(L3, "Old item")] } }) },
-      { method: "GET", path: /\/versions\/[^/]+\/moderation$/, respond: ({ url }) => { const l = url.pathname.split("/")[6]; return { body: detail(l, status[l]) }; } },
       {
         method: "POST",
-        path: /\/moderation\/decide$/,
-        respond: ({ url }) => {
-          const l = url.pathname.split("/")[6];
-          const insp = l === L2;
-          status[l] = insp ? "INSPECTION_REQUIRED" : "APPROVED";
-          return { body: { moderationId: "m", listingId: l, listingVersionId: V(l), decision: "APPROVE", versionStatus: status[l], inspectionId: insp ? "i-1" : null, inspectionNo: insp ? "INS-0007" : null, reviewedAtUtc: "", rowVersion: `new-${l.slice(0, 2)}` } };
-        },
+        path: "/api/v1/admin/listings/moderation/bulk-decide",
+        respond: () => ({
+          body: {
+            success: true,
+            data: {
+              jobId: "j", action: "APPROVE", totalRequested: 3, succeededCount: 2, skippedCount: 0, failedCount: 1,
+              items: [
+                { listingId: L1, versionId: V(L1), outcome: "done", code: null, message: null, rowVersion: "n", fieldErrors: null, publicationEligible: true, published: true, publicationBlockers: [] },
+                { listingId: L2, versionId: V(L2), outcome: "done", code: null, message: null, rowVersion: "n", fieldErrors: null, publicationEligible: false, published: false, publicationBlockers: ["Inspection pending"] },
+                { listingId: L3, versionId: V(L3), outcome: "failed", code: "VERSION_CONFLICT", message: "Listing was modified concurrently.", rowVersion: "n", fieldErrors: null, publicationEligible: false, published: false, publicationBlockers: [] },
+              ],
+            },
+          },
+        }),
       },
-      { method: "GET", path: /\/publication-eligibility$/, respond: () => ({ body: { listingId: L1, candidateVersionId: V(L1), isEligible: true, gates: {}, blockers: [] } }) },
-      { method: "POST", path: /\/publish$/, respond: () => ({ body: { listingId: L1, publishedVersionId: V(L1), rowVersion: "p" } }) },
     ]);
     renderWithApp(routes, "/listings?tab=queue");
     await screen.findByText("Copper cable");
@@ -50,27 +53,31 @@ describe("Listings → fast approval", () => {
     const dlg = await screen.findByRole("dialog");
     expect(within(dlg).getByText(/1 of these is in a category that needs a physical inspection/)).toBeInTheDocument();
     await userEvent.click(within(dlg).getByRole("button", { name: "Approve 3" }));
-    expect(await within(dlg).findByText(/Finished: 2 done, 1 skipped/)).toBeInTheDocument();
+    expect(await within(dlg).findByText(/Finished: 2 done, 1 failed/)).toBeInTheDocument();
     expect(within(dlg).getByText("Approved and published.")).toBeInTheDocument();
-    expect(within(dlg).getByText("Approved, sent for inspection (INS-0007).")).toBeInTheDocument();
-    expect(within(dlg).getByText(/No longer under review/)).toBeInTheDocument();
+    expect(within(dlg).getByText("Approved, not published: Inspection pending.")).toBeInTheDocument();
+    expect(within(dlg).getByText("Listing was modified concurrently.")).toBeInTheDocument();
 
-    const decides = calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/decide"));
-    expect(decides).toHaveLength(2); // the changed listing is never decided
-    expect(decides[0].body).toEqual({ decision: "APPROVE", reasonCode: null, sellerNotes: null, internalNotes: null, requiresInspectionOverride: null, expectedRowVersion: "rv-11" });
-    const publishes = calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/publish"));
-    expect(publishes).toHaveLength(1); // only the no-inspection listing
-    expect(publishes[0].body).toEqual({ expectedRowVersion: "new-11" });
+    const bulk = calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/bulk-decide"));
+    expect(bulk).toHaveLength(1);
+    expect(bulk[0].headers.get("X-Idempotency-Key")).toMatch(/^admin_lst_bulk_approve_/);
+    expect(bulk[0].body).toEqual({ action: "APPROVE", reason: null, notes: null, publishIfEligible: true, items: [L1, L2, L3].map((l) => ({ listingId: l, versionId: V(l) })) });
+    expect(calls.some((c) => c.url.pathname.endsWith("/decide") && !c.url.pathname.endsWith("bulk-decide"))).toBe(false);
   });
 
-  it("rejects or returns the selected queue items with one reason code; the reason is required and changed ones are skipped", async () => {
+  it("rejects or returns the selected queue items with one reason in one call; the reason is required", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
-    const status: Record<string, string> = { [L1]: "UNDER_REVIEW", [L2]: "UNDER_REVIEW", [L3]: "APPROVED" };
     const { calls } = mockFetch([
       ...sessionRoutes(["catalog:listings:review", "catalog:listings:approve"]),
       { method: "GET", path: "/api/v1/admin/catalog/listings/moderation/queue", respond: () => ({ body: { totalCount: 3, page: 1, pageSize: 20, items: [queueItem(L1, "Copper cable"), queueItem(L2, "Fire pump"), queueItem(L3, "Old item")] } }) },
-      { method: "GET", path: /\/versions\/[^/]+\/moderation$/, respond: ({ url }) => { const l = url.pathname.split("/")[6]; return { body: detail(l, status[l]) }; } },
-      { method: "POST", path: /\/moderation\/decide$/, respond: ({ url }) => { const l = url.pathname.split("/")[6]; return { body: { listingId: l, listingVersionId: V(l), decision: "REQUEST_CHANGES", versionStatus: "CHANGES_REQUIRED", rowVersion: "x" } }; } },
+      {
+        method: "POST",
+        path: "/api/v1/admin/listings/moderation/bulk-decide",
+        respond: ({ body }) => {
+          const items = (body as { items: { listingId: string; versionId: string }[] }).items;
+          return { body: { success: true, data: { jobId: "j", action: "REQUEST_CHANGES", totalRequested: 3, succeededCount: 2, skippedCount: 1, failedCount: 0, items: items.map((i) => ({ ...i, outcome: i.listingId === L3 ? "skipped" : "done", code: i.listingId === L3 ? "NOT_UNDER_REVIEW" : null, message: i.listingId === L3 ? "No longer under review." : null, rowVersion: null, fieldErrors: null, publicationEligible: false, published: false, publicationBlockers: [] })) } } };
+        },
+      },
     ]);
     renderWithApp(routes, "/listings?tab=queue");
     await screen.findByText("Copper cable");
@@ -83,9 +90,10 @@ describe("Listings → fast approval", () => {
     await userEvent.type(within(dlg).getByRole("textbox", { name: /Notes to seller/ }), "Pick the right category.");
     await userEvent.click(within(dlg).getByRole("button", { name: "Request changes for 3" }));
     expect(await within(dlg).findByText(/Finished: 2 done, 1 skipped/)).toBeInTheDocument();
-    const decides = calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/decide"));
-    expect(decides).toHaveLength(2);
-    expect(decides[0].body).toEqual({ decision: "REQUEST_CHANGES", reasonCode: "WRONG_CATEGORY", sellerNotes: "Pick the right category.", internalNotes: null, requiresInspectionOverride: null, expectedRowVersion: "rv-11" });
+    expect(within(dlg).getByText("No longer under review.")).toBeInTheDocument();
+    const bulk = calls.filter((c) => c.url.pathname.endsWith("/bulk-decide"));
+    expect(bulk).toHaveLength(1);
+    expect(bulk[0].body).toMatchObject({ action: "REQUEST_CHANGES", reason: "WRONG_CATEGORY", notes: "Pick the right category.", publishIfEligible: false });
   });
 
   it("without approve permission there is no selection or bulk action", async () => {
@@ -146,7 +154,7 @@ describe("Listings → fast approval", () => {
           return { body: { ...detail(l, status[l]), mediaAssets: [{ listingMediaAssetId: "m", fileAssetId: `f-${l.slice(0, 2)}`, isPrimary: true, displayOrder: 1, downloadUrl: `https://media.example/${l.slice(0, 2)}.jpg?sig=1`, expiresAtUtc: "2999-01-01T00:00:00Z" }] } };
         },
       },
-      { method: "POST", path: /\/moderation\/decide$/, respond: ({ url }) => { const l = url.pathname.split("/")[6]; status[l] = "APPROVED"; return { body: { listingId: l, listingVersionId: V(l), decision: "APPROVE", versionStatus: "APPROVED", inspectionId: null, inspectionNo: null, reviewedAtUtc: "", rowVersion: "n" } }; } },
+      { method: "POST", path: "/api/v1/admin/listings/moderation/bulk-decide", respond: ({ body }) => ({ body: { success: true, data: { jobId: "j", action: "APPROVE", totalRequested: 1, succeededCount: 1, skippedCount: 0, failedCount: 0, items: (body as { items: { listingId: string; versionId: string }[] }).items.map((i) => ({ ...i, outcome: "done", code: null, message: null, rowVersion: null, fieldErrors: null, publicationEligible: true, published: false, publicationBlockers: [] })) } } }) },
     ]);
     const { container } = renderWithApp(routes, "/listings?view=review&layout=grid");
     await screen.findByText("1 GI TEE");
@@ -159,6 +167,6 @@ describe("Listings → fast approval", () => {
     const dlg = await screen.findByRole("dialog");
     await userEvent.click(within(dlg).getByRole("button", { name: "Approve 1" }));
     expect(await within(dlg).findByText(/Finished: 1 done/)).toBeInTheDocument();
-    expect(calls.filter((c) => c.url.pathname.endsWith("/decide")).map((c) => c.url.pathname.split("/")[6])).toEqual([L1]);
+    expect((calls.find((c) => c.url.pathname.endsWith("/bulk-decide"))?.body as { items: { listingId: string }[] }).items.map((i) => i.listingId)).toEqual([L1]);
   });
 });

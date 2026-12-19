@@ -30,6 +30,7 @@ import { BulkModerationDialog, type BulkMode, type BulkTarget } from "./bulk-act
 import { EditListingDialog } from "./edit-listing";
 import { BulkEditDialog, JobProgress, rememberedJob, useBulkJob } from "./bulk-edit";
 import { ExcelUpdateDialog } from "./excel-update/excel-update-dialog";
+import { PrecisionCheckButton } from "./precision-check";
 
 /** Quick views over the F2-A filters. `null` = no filter. */
 const VIEWS: Array<{ key: string; label: string; status?: AdminListingStatus; moderationStatus?: AdminListingModerationStatus }> = [
@@ -380,6 +381,7 @@ export function AllListings({ archive = false }: { archive?: boolean } = {}) {
                 <FileXlsIcon className="size-5" /> Excel update
               </Button>
             )}
+            {canBulkEdit && <PrecisionCheckButton className="h-10 px-3 text-sm" />}
             <ExportButton className="h-10 px-3 text-sm" onExport={exportRows} disabled={!items.length} />
             <RefreshButton className="size-10" onClick={() => list.refetch()} spinning={list.isFetching} />
           </div>

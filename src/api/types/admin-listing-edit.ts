@@ -154,6 +154,87 @@ export interface AdminEditListingResponse {
   rowVersion: string;
   auditId: string | null;
   allowedOperations: string[];
+  /** FE18-01 (AdminListingDtos.cs at fdb3043a): a committed edit can still fail to publish. */
+  versionId?: string | null;
+  validationErrors?: string[];
+  publicationBlockers?: string[];
+  editCommitted?: boolean;
+  publishAttempted?: boolean;
+  publishSucceeded?: boolean;
+  publishFailureCode?: string | null;
+  publishFailureMessage?: string | null;
+}
+
+/** FE18-01 bulk row outcome (BulkListingOperationDtos.cs). outcome: done | skipped | failed. */
+export interface BulkListingItemOutcome {
+  listingId: string;
+  versionId: string | null;
+  outcome: "done" | "skipped" | "failed" | string;
+  code: string | null;
+  message: string | null;
+  rowVersion: string | null;
+  fieldErrors: Record<string, string> | null;
+}
+
+/** POST /api/v1/admin/listings/moderation/bulk-decide (catalog:listings:approve, X-Idempotency-Key required, max 1000). */
+export interface AdminBulkModerationRequest {
+  action: "APPROVE" | "REJECT" | "REQUEST_CHANGES";
+  reason: string | null;
+  notes: string | null;
+  publishIfEligible: boolean;
+  items: { listingId: string; versionId: string; rowVersion?: string | null }[];
+}
+export interface AdminBulkModerationOutcome extends BulkListingItemOutcome {
+  publicationEligible: boolean;
+  published: boolean;
+  publicationBlockers: string[];
+}
+export interface AdminBulkModerationResponse {
+  jobId: string;
+  action: string;
+  totalRequested: number;
+  succeededCount: number;
+  skippedCount: number;
+  failedCount: number;
+  items: AdminBulkModerationOutcome[];
+}
+
+/** POST /api/v1/admin/listings/bulk-edit-rows (catalog:listings:edit). Preview (dryRun) then confirm with previewToken. */
+export interface AdminBulkEditRowsRequest {
+  dryRun: boolean;
+  previewToken: string | null;
+  reason: string;
+  publishIfEligible: boolean;
+  rows: { listingId: string; rowVersion: string | null; changes: Partial<AdminEditListingRequest> }[];
+}
+export interface AdminBulkEditRowOutcome extends BulkListingItemOutcome {
+  resultingState: string | null;
+  publicationBlockers: string[];
+}
+export interface AdminBulkEditRowsResponse {
+  jobId: string;
+  dryRun: boolean;
+  previewToken: string | null;
+  totalRequested: number;
+  succeededCount: number;
+  skippedCount: number;
+  failedCount: number;
+  items: AdminBulkEditRowOutcome[];
+}
+
+/** POST /api/v1/admin/listings/export (catalog:listings:view). JSON, not a file: the sheet is built in the browser. */
+export interface AdminListingExportResponse {
+  exportedAtUtc: string;
+  totalCount: number;
+  items: AdminListingDetailResponse[];
+  categorySchemas: Record<string, { categoryId: string; categoryName: string; schema: unknown }> | null;
+}
+
+/** GET /api/v1/admin/listings/precision-corrections/preview (read-only). */
+export interface PrecisionCorrectionPreview {
+  totalInspected: number;
+  affectedCount: number;
+  items: Record<string, unknown>[];
 }
 
 /** Exactly one price operation. */

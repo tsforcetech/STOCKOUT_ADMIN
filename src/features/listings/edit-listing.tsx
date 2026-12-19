@@ -478,7 +478,24 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
         ) : q.error ? (
           <Notice tone="danger">{listingEditMessage(q.error)}</Notice>
         ) : !d || !f ? null : result ? (
-          <Notice title={result.resultingStateMessage || humanize(result.resultingState)}>{RESULT[result.resultingState] ?? "Saved."}</Notice>
+          <div className="space-y-3">
+            <Notice title={result.resultingStateMessage || humanize(result.resultingState)}>{RESULT[result.resultingState] ?? "Saved."}</Notice>
+            {/* FE18-01 LC08: the edit is saved even when publishing it failed; publish again from the listing, don't repeat the edit. */}
+            {result.editCommitted !== false && result.publishAttempted && !result.publishSucceeded && (
+              <Notice tone="warning" title="Saved, but not published">
+                {result.publishFailureMessage || result.publishFailureCode || "Publishing failed."} Your edit is kept. Publish it from the listing once the issue is fixed; there is no need to edit again.
+              </Notice>
+            )}
+            {!!result.publicationBlockers?.length && !result.publishAttempted && (
+              <Notice tone="warning" title="Before it can be published">
+                <ul className="list-disc pl-5">
+                  {result.publicationBlockers.map((b) => (
+                    <li key={b}>{b}</li>
+                  ))}
+                </ul>
+              </Notice>
+            )}
+          </div>
         ) : (
           <div className="max-h-[65dvh] space-y-4 overflow-y-auto pr-1">
             {!canEdit && <Notice tone="warning">{archived ? "Archived listings can't be edited." : "The server doesn't allow editing this listing right now."}</Notice>}

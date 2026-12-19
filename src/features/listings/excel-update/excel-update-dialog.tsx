@@ -10,7 +10,7 @@ import { isApiError } from "@/lib/api/errors";
 import { downloadCsv, toCsv } from "@/lib/utils/csv";
 import { formatNumber } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
-import type { AdminListingDetailResponse } from "@/api/types/admin-listing-edit";
+import type { AdminBulkEditRowOutcome, AdminListingDetailResponse } from "@/api/types/admin-listing-edit";
 import { adminListingKeys, adminListingsService, catalogSchemaService } from "@/services/admin-listings.service";
 import { useBrandsQuery, useCategoriesQuery, useConditionsQuery, useGradesQuery, useUnitsQuery } from "@/features/catalog/lib/queries";
 import { Notice } from "../shared";
@@ -20,6 +20,8 @@ import { COLUMNS, DETAIL_PREFIX, MAX_ROWS, SHEET_NAME, describeChanges, detailHi
 
 /** Requests in flight at once, for reading listings and for saving them. */
 const PARALLEL = 3;
+/** Server limit for export and bulk-edit-rows. */
+const EXPORT_LIMIT = 1000;
 
 function useLookups(enabled: boolean): { lookups: Lookups; ready: boolean } {
   const brands = useBrandsQuery(enabled);
@@ -175,7 +177,8 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
     }
   }, [open]);
 
-  const fetchDetails = async (ids: string[], onProgress: (done: number) => void) => {
+  /** One listing at a time; used only if the export endpoint can't be reached. */
+  const fetchOneByOne = async (ids: string[], onProgress: (done: number) => void) => {
     let done = 0;
     return mapLimit(ids, PARALLEL, async (id) => {
       try {
@@ -187,6 +190,24 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
         onProgress(++done);
       }
     });
+  };
+
+  /**
+   * FE18-01: reads all listings with one POST /api/v1/admin/listings/export (up to 1000 per call) instead of one GET per
+   * listing. Listings the export doesn't return are reported as not found. Falls back to single reads if export fails.
+   */
+  const fetchDetails = async (ids: string[], onProgress: (done: number) => void) => {
+    try {
+      const found = new Map<string, AdminListingDetailResponse>();
+      for (let i = 0; i < ids.length; i += EXPORT_LIMIT) {
+        const res = await adminListingsService.exportListings(ids.slice(i, i + EXPORT_LIMIT));
+        for (const d of res.items ?? []) found.set(d.listingId, d);
+        onProgress(Math.min(ids.length, i + EXPORT_LIMIT));
+      }
+      return ids.map((id) => ({ id, d: found.get(id) ?? null, error: null as unknown }));
+    } catch {
+      return fetchOneByOne(ids, onProgress);
+    }
   };
 
   /** Category details for each category, keyed by category id (null = couldn't be loaded). */
@@ -284,29 +305,67 @@ export function ExcelUpdateDialog({ listingIds, open, onOpenChange }: { listingI
 
   const ready_ = rows?.filter((r) => r.state.kind === "ready") ?? [];
 
+  /**
+   * FE18-01 (LC11): one POST /api/v1/admin/listings/bulk-edit-rows preview (dryRun) for all changed rows, then the
+   * identical rows are confirmed with the preview token and one idempotency key. Rows the preview rejects are kept as
+   * failed with the server's reason; if some fail, the rest are previewed again so the confirmed payload matches.
+   */
   const apply = async () => {
     if (!rows || !ready_.length || !reason.trim()) return;
     const total = ready_.length;
-    let done = 0;
-    setApplying({ done, total });
+    setApplying({ done: 0, total });
     const next = [...rows];
-    await mapLimit(
-      rows.map((r, i) => ({ r, i })).filter(({ r }) => r.state.kind === "ready"),
-      PARALLEL,
-      async ({ r, i }) => {
+    const indexOf = new Map(rows.map((r, i) => [r.row.listingId, i]));
+    const fail = (listingId: string, message: string) => {
+      const i = indexOf.get(listingId);
+      if (i == null) return;
+      const s = next[i].state as Extract<RowState, { kind: "ready" }>;
+      next[i] = { ...next[i], state: { kind: "failed", changes: s.changes, message } };
+    };
+    const outcomeMessage = (o: AdminBulkEditRowOutcome) =>
+      o.code === "VERSION_CONFLICT"
+        ? "Someone changed this listing while the update ran. Download the sheet again for this listing."
+        : [o.message || o.code || "Not saved.", ...Object.entries(o.fieldErrors ?? {}).map(([f, m]) => `${f}: ${m}`)].join(" ");
+    const build = (list: ReviewRow[]) => ({
+      reason: reason.trim(),
+      publishIfEligible: publish,
+      rows: list.map((r) => {
         const s = r.state as Extract<RowState, { kind: "ready" }>;
-        try {
-          const res = await adminListingsService.edit(r.row.listingId, { ...s.body, reason: reason.trim(), rowVersion: s.rowVersion, ...(publish ? { publishIfEligible: true } : {}) }, `admin_lst_xlsx_${newId()}`);
-          next[i] = { ...r, state: { kind: "saved", changes: s.changes, message: RESULT[res.resultingState] ?? res.resultingStateMessage ?? "Saved." } };
-        } catch (e) {
-          const message = isApiError(e) && e.status === 409 ? "Someone changed this listing while the update ran. Download the sheet again for this listing." : listingEditMessage(e);
-          next[i] = { ...r, state: { kind: "failed", changes: s.changes, message } };
-        } finally {
-          setApplying({ done: ++done, total });
-          setRows([...next]);
+        return { listingId: r.row.listingId, rowVersion: s.rowVersion, changes: s.body };
+      }),
+    });
+    try {
+      for (let c = 0; c < ready_.length; c += EXPORT_LIMIT) {
+        let batch = ready_.slice(c, c + EXPORT_LIMIT);
+        let preview = await adminListingsService.bulkEditRows({ ...build(batch), dryRun: true, previewToken: null });
+        const rejected = preview.items.filter((o) => o.outcome !== "done");
+        if (rejected.length) {
+          for (const o of rejected) fail(o.listingId, outcomeMessage(o));
+          const bad = new Set(rejected.map((o) => o.listingId));
+          batch = batch.filter((r) => !bad.has(r.row.listingId));
+          if (batch.length) preview = await adminListingsService.bulkEditRows({ ...build(batch), dryRun: true, previewToken: null });
         }
-      },
-    );
+        if (batch.length) {
+          const res = await adminListingsService.bulkEditRows({ ...build(batch), dryRun: false, previewToken: preview.previewToken }, `admin_lst_rows_${newId()}`);
+          const byId = new Map(res.items.map((o) => [o.listingId, o]));
+          for (const r of batch) {
+            const o = byId.get(r.row.listingId);
+            const i = indexOf.get(r.row.listingId)!;
+            const s = r.state as Extract<RowState, { kind: "ready" }>;
+            if (o && o.outcome === "done") {
+              const blocker = publish && o.publicationBlockers?.length ? ` Not published: ${o.publicationBlockers[0]}` : "";
+              next[i] = { ...r, state: { kind: "saved", changes: s.changes, message: (RESULT[o.resultingState ?? ""] ?? o.message ?? "Saved.") + blocker } };
+            } else fail(r.row.listingId, o ? outcomeMessage(o) : "No result returned for this listing. Refresh and check it.");
+          }
+        }
+        setApplying({ done: Math.min(total, c + EXPORT_LIMIT), total });
+        setRows([...next]);
+      }
+    } catch (e) {
+      const message = isApiError(e) && e.status === 409 ? "The update conflicted with another change. Download the sheet again and retry." : listingEditMessage(e);
+      for (const r of ready_) if (next[indexOf.get(r.row.listingId)!].state.kind === "ready") fail(r.row.listingId, message);
+      setRows([...next]);
+    }
     setApplying(null);
     setApplied(true);
     await qc.invalidateQueries({ queryKey: listingKeys.all });

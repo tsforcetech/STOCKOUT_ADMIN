@@ -6,16 +6,31 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { getErrorMessage } from "@/lib/api/errors";
 import { moderationService } from "@/services/moderation.service";
+import { adminListingsService } from "@/services/admin-listings.service";
+import type { AdminBulkModerationOutcome } from "@/api/types/admin-listing-edit";
+import { newId } from "@/lib/utils/id";
 import { cn } from "@/lib/utils/cn";
 import { listingKeys } from "./queries";
 import { errorHint } from "./shared";
 
 /**
- * Fast approval / publication for many listings. The backend has no bulk endpoint, so each listing goes through the
- * same single-listing calls the review page uses, one at a time: read the version (fresh rowVersion + status),
- * then decide / publish. Every server rule still applies per listing (inspection policy, publication gates,
- * concurrency); a listing that changed or fails is reported and skipped, the rest continue.
+ * Fast approval / rejection / publication for many listings.
+ * Approve, reject and request-changes use one POST /api/v1/admin/listings/moderation/bulk-decide per 1000 listings
+ * (FE18-01, LC10): the server decides each row and returns per-row outcomes; failed rows stay visible.
+ * Publish-only has no bulk endpoint, so it still uses the single-listing calls, one at a time.
  */
+export const BULK_DECIDE_LIMIT = 1000;
+
+/** Server outcome → row text. */
+export function moderationRowState(o: AdminBulkModerationOutcome, action: "APPROVE" | "REJECT" | "REQUEST_CHANGES", publishRequested: boolean): RowState {
+  if (o.outcome === "failed") return { status: "failed", text: o.message || o.code || "Failed." };
+  if (o.outcome === "skipped") return { status: "skipped", text: o.message || o.code || "Skipped." };
+  if (action === "REJECT") return { status: "done", text: "Rejected." };
+  if (action === "REQUEST_CHANGES") return { status: "done", text: "Returned to the seller for changes." };
+  if (o.published) return { status: "done", text: "Approved and published." };
+  if (publishRequested && o.publicationBlockers?.length) return { status: "done", text: `Approved, not published: ${o.publicationBlockers[0]}.` };
+  return { status: "done", text: o.publicationEligible ? "Approved, ready to publish." : o.publicationBlockers?.[0] ? `Approved. ${o.publicationBlockers[0]}` : "Approved." };
+}
 export interface BulkTarget {
   listingId: string;
   versionId: string;
@@ -26,44 +41,7 @@ export interface BulkTarget {
 export type BulkMode = "approve" | "publish" | "reject";
 type Mode = BulkMode;
 type RejectDecision = "REJECT" | "REQUEST_CHANGES";
-type RowState = { status: "waiting" | "running" | "done" | "skipped" | "failed"; text?: string };
-
-async function approveOne(t: BulkTarget, alsoPublish: boolean): Promise<RowState> {
-  const detail = await moderationService.detail(t.listingId, t.versionId);
-  const c = detail.candidateVersion;
-  if (c.versionStatus !== "UNDER_REVIEW") return { status: "skipped", text: `No longer under review (${c.versionStatus.toLowerCase().replace(/_/g, " ")}).` };
-  // Same body as "Approve" with the default inspection policy on the review page: no override, no waiver.
-  const r = await moderationService.decide(t.listingId, t.versionId, {
-    decision: "APPROVE",
-    reasonCode: null,
-    sellerNotes: null,
-    internalNotes: null,
-    requiresInspectionOverride: null,
-    expectedRowVersion: c.listingRowVersion,
-  });
-  if (r.versionStatus === "INSPECTION_REQUIRED") return { status: "done", text: `Approved, sent for inspection${r.inspectionNo ? ` (${r.inspectionNo})` : ""}.` };
-  if (r.versionStatus !== "APPROVED" || !alsoPublish) return { status: "done", text: "Approved, ready to publish." };
-  const elig = await moderationService.eligibility(t.listingId, t.versionId);
-  if (!elig.isEligible) return { status: "done", text: `Approved, not published: ${elig.blockers[0] ?? "a publication check failed"}.` };
-  await moderationService.publish(t.listingId, t.versionId, r.rowVersion);
-  return { status: "done", text: "Approved and published." };
-}
-
-async function rejectOne(t: BulkTarget, decision: RejectDecision, reasonCode: string, sellerNotes: string): Promise<RowState> {
-  const detail = await moderationService.detail(t.listingId, t.versionId);
-  const c = detail.candidateVersion;
-  if (c.versionStatus !== "UNDER_REVIEW") return { status: "skipped", text: `No longer under review (${c.versionStatus.toLowerCase().replace(/_/g, " ")}).` };
-  // Same body as "Reject" / "Request changes" on the review page: reason code required, notes visible to the seller.
-  await moderationService.decide(t.listingId, t.versionId, {
-    decision,
-    reasonCode,
-    sellerNotes: sellerNotes || null,
-    internalNotes: null,
-    requiresInspectionOverride: null,
-    expectedRowVersion: c.listingRowVersion,
-  });
-  return { status: "done", text: decision === "REJECT" ? "Rejected." : "Returned to the seller for changes." };
-}
+export type RowState = { status: "waiting" | "running" | "done" | "skipped" | "failed"; text?: string };
 
 async function publishOne(t: BulkTarget): Promise<RowState> {
   const detail = await moderationService.detail(t.listingId, t.versionId);
@@ -100,6 +78,8 @@ export function BulkModerationDialog({
   const [rows, setRows] = React.useState<Record<string, RowState>>({});
   const [phase, setPhase] = React.useState<"confirm" | "running" | "finished">("confirm");
   const stop = React.useRef(false);
+  /** One key per chunk, kept for the life of the dialog so a retry of the same decision is not applied twice. */
+  const keys = React.useRef<string[]>([]);
   // The selection behind `targets` is cleared when the run ends; keep the list this dialog was opened with.
   const [list, setList] = React.useState<BulkTarget[]>(targets);
 
@@ -113,14 +93,61 @@ export function BulkModerationDialog({
     setReason("");
     setNotes("");
     stop.current = false;
+    keys.current = [];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot only when the dialog opens
   }, [open, canPublish]);
 
   const inspection = list.filter((t) => t.requiresPhysicalInspection).length;
 
+  const runBulk = async () => {
+    const action = mode === "approve" ? "APPROVE" : decision;
+    const publish = mode === "approve" && alsoPublish && canPublish;
+    for (let i = 0, c = 0; i < list.length; i += BULK_DECIDE_LIMIT, c++) {
+      const chunk = list.slice(i, i + BULK_DECIDE_LIMIT);
+      if (stop.current) {
+        setRows((r) => ({ ...r, ...Object.fromEntries(chunk.map((t) => [t.versionId, { status: "skipped", text: "Stopped before this one." } as RowState])) }));
+        continue;
+      }
+      setRows((r) => ({ ...r, ...Object.fromEntries(chunk.map((t) => [t.versionId, { status: "running" } as RowState])) }));
+      keys.current[c] ??= `admin_lst_bulk_${action.toLowerCase()}_${newId()}`;
+      try {
+        const res = await adminListingsService.bulkDecide(
+          {
+            action,
+            reason: mode === "reject" ? reason.trim() : null,
+            notes: mode === "reject" ? notes.trim() || null : null,
+            publishIfEligible: publish,
+            items: chunk.map((t) => ({ listingId: t.listingId, versionId: t.versionId })),
+          },
+          keys.current[c],
+        );
+        const byVersion = new Map(res.items.map((o) => [o.versionId ?? o.listingId, o]));
+        setRows((r) => {
+          const next = { ...r };
+          for (const t of chunk) {
+            const o = byVersion.get(t.versionId) ?? res.items.find((x) => x.listingId === t.listingId);
+            next[t.versionId] = o ? moderationRowState(o, action, publish) : { status: "failed", text: "No result returned for this listing. Refresh and check it." };
+          }
+          return next;
+        });
+      } catch (e) {
+        const text = errorHint(e) ?? getErrorMessage(e);
+        setRows((r) => ({ ...r, ...Object.fromEntries(chunk.map((t) => [t.versionId, { status: "failed", text } as RowState])) }));
+      }
+    }
+  };
+
   const run = async () => {
     setPhase("running");
     stop.current = false;
+    if (mode !== "publish") {
+      await runBulk();
+      await qc.invalidateQueries({ queryKey: listingKeys.all });
+      await qc.invalidateQueries({ queryKey: ["inspections"] });
+      setPhase("finished");
+      onFinished();
+      return;
+    }
     for (const t of list) {
       if (stop.current) {
         setRows((r) => ({ ...r, [t.versionId]: { status: "skipped", text: "Stopped before this one." } }));
@@ -129,12 +156,7 @@ export function BulkModerationDialog({
       setRows((r) => ({ ...r, [t.versionId]: { status: "running" } }));
       let result: RowState;
       try {
-        result =
-          mode === "approve"
-            ? await approveOne(t, alsoPublish && canPublish)
-            : mode === "reject"
-              ? await rejectOne(t, decision, reason.trim(), notes.trim())
-              : await publishOne(t);
+        result = await publishOne(t);
       } catch (e) {
         result = { status: "failed", text: errorHint(e) ?? getErrorMessage(e) };
       }
@@ -158,9 +180,9 @@ export function BulkModerationDialog({
         title={`${verb} ${list.length} listing${list.length === 1 ? "" : "s"}`}
         description={
           mode === "reject"
-            ? "Each listing still under review gets the same decision, one at a time. Listings that changed meanwhile are skipped."
+            ? "Every selected listing gets the same decision in one request. The server checks each one; listings that changed meanwhile are reported below."
             : mode === "approve"
-            ? "Each listing is approved with the normal inspection policy, one at a time. Listings in categories that need inspection are sent for inspection, not published."
+            ? "All selected listings are approved in one request. The server checks each one and reports any it couldn't approve or publish."
             : "Each listing is checked against the publication gates and published, one at a time. Listings that fail a check are skipped and listed below."
         }
         footer={
@@ -174,9 +196,15 @@ export function BulkModerationDialog({
               </Button>
             </>
           ) : phase === "running" ? (
-            <Button variant="secondary" onClick={() => (stop.current = true)}>
-              Stop after the current listing
-            </Button>
+            mode === "publish" ? (
+              <Button variant="secondary" onClick={() => (stop.current = true)}>
+                Stop after the current listing
+              </Button>
+            ) : (
+              <Button variant="secondary" disabled>
+                Working…
+              </Button>
+            )
           ) : (
             <Button onClick={() => onOpenChange(false)}>Close</Button>
           )

@@ -8,6 +8,12 @@ import type {
   AdminEditListingRequest,
   AdminEditListingResponse,
   AdminListingDetailResponse,
+  AdminBulkModerationRequest,
+  AdminBulkModerationResponse,
+  AdminBulkEditRowsRequest,
+  AdminBulkEditRowsResponse,
+  AdminListingExportResponse,
+  PrecisionCorrectionPreview,
 } from "@/api/types/admin-listing-edit";
 import type { EffectiveCategoryAttributeResponse, EffectiveCategoryBrandResponse } from "@/api/types/catalog-taxonomy";
 
@@ -25,6 +31,18 @@ export const adminListingsService = {
   /** Runs exactly the frozen preview. The idempotency key is mandatory and kept across retries of this execution. */
   execute: async (body: AdminBulkExecuteRequest, idempotencyKey: string) =>
     unwrapData<AdminBulkUpdateResponse>(await http.post<Envelope<AdminBulkUpdateResponse>>(`${base}/bulk-update`, body, { idempotencyKey })),
+  /** FE18-01: one call for up to 1000 moderation decisions; per-row outcomes. Same key on an identical retry only. */
+  bulkDecide: async (body: AdminBulkModerationRequest, idempotencyKey: string) =>
+    unwrapData<AdminBulkModerationResponse>(await http.post<Envelope<AdminBulkModerationResponse>>(`${base}/moderation/bulk-decide`, body, { idempotencyKey })),
+  /** FE18-01: row edits. dryRun=true previews and returns previewToken; confirm sends the identical rows with the token. */
+  bulkEditRows: async (body: AdminBulkEditRowsRequest, idempotencyKey?: string) =>
+    unwrapData<AdminBulkEditRowsResponse>(await http.post<Envelope<AdminBulkEditRowsResponse>>(`${base}/bulk-edit-rows`, body, { idempotencyKey })),
+  /** FE18-01: listing data + category schemas for a client-built spreadsheet. */
+  exportListings: async (listingIds: string[]) =>
+    unwrapData<AdminListingExportResponse>(await http.post<Envelope<AdminListingExportResponse>>(`${base}/export`, { listingIds, includeCategorySchema: true })),
+  /** FE18-01: read-only audit of quantities stored with more decimals than their unit allows. */
+  precisionPreview: async (signal?: AbortSignal) =>
+    unwrapData<PrecisionCorrectionPreview>(await http.get<Envelope<PrecisionCorrectionPreview>>(`${base}/precision-corrections/preview`, { signal })),
   job: async (jobId: string, page = 1, pageSize = 50, signal?: AbortSignal) =>
     unwrapData<AdminBulkJobStatusResponse>(await http.get<Envelope<AdminBulkJobStatusResponse>>(`${base}/bulk-update/${seg(jobId)}`, { signal, query: { page, pageSize } })),
 };

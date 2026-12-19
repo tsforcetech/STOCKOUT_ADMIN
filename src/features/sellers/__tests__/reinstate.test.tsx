@@ -113,6 +113,19 @@ describe("A5-R1 seller reinstatement", () => {
     expect(await within(dialog).findByText(/trade licence has expired/)).toBeInTheDocument();
     expect(within(dialog).getByText(/retrying now will fail again/)).toBeInTheDocument();
   });
+
+  it("FE18-06 KY04: refuses until KYC is verified and onboarding completed", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    localStorage.setItem("stockout.admin.rt", "rt-1");
+    api(["sellers.view", "sellers.reinstate"], () => ({ status: 409, body: { title: "Conflict", status: 409, code: "SELLER_VERIFICATION_REQUIRED_BEFORE_REINSTATEMENT" } }));
+    const user = userEvent.setup();
+    renderWithApp(routes, "/sellers");
+    await user.click(await screen.findByRole("button", { name: "Reinstate seller" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reinstate seller?" });
+    await user.type(within(dialog).getByLabelText(/Reason/), "All documents rechecked today.");
+    await user.click(within(dialog).getByRole("button", { name: /Reinstate seller/ }));
+    expect(await within(dialog).findByText(/KYC must be verified and onboarding completed first/)).toBeInTheDocument();
+  });
 });
 
 describe("reinstateChecks", () => {

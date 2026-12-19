@@ -24,7 +24,7 @@ const REASON_MIN = 10;
 const REINSTATE_LICENCE_TYPES = new Set(["TRADE_LICENSE", "TRADE_LICENCE", "COMMERCIAL_LICENSE"]);
 
 /** Codes after which the seller must be re-read before trying again. */
-const REFRESH_CODES = new Set(["MARKETPLACE_SELLER_VERSION_CONFLICT", "INVALID_ROW_VERSION", "MARKETPLACE_SELLER_TRANSITION_INVALID"]);
+const REFRESH_CODES = new Set(["MARKETPLACE_SELLER_VERSION_CONFLICT", "INVALID_ROW_VERSION", "MARKETPLACE_SELLER_TRANSITION_INVALID", "SELLER_NOT_SUSPENDED"]);
 
 /** Reinstatement wording; anything else falls back to the shared seller messages. */
 const MESSAGES: Record<string, string> = {
@@ -35,6 +35,9 @@ const MESSAGES: Record<string, string> = {
   INVALID_ROW_VERSION: "The seller record you had was out of date.",
   FORBIDDEN: "You don't have permission to reinstate sellers (sellers.reinstate).",
   REINSTATEMENT_REASON_REQUIRED: "Enter a meaningful reason.",
+  // FE18-06 (R31): verifying documents never lifts a suspension; reinstatement needs VERIFIED + COMPLETED first.
+  SELLER_NOT_SUSPENDED: "This seller is no longer suspended, so there is nothing to reinstate.",
+  SELLER_VERIFICATION_REQUIRED_BEFORE_REINSTATEMENT: "Can't reinstate yet: the seller's KYC must be verified and onboarding completed first. Review their resubmitted documents and verify the seller, then reinstate.",
 };
 const message = (e: unknown) => (isApiError(e) && e.code && MESSAGES[e.code]) || kycErrorMessage(e);
 
@@ -203,7 +206,7 @@ export function ReinstateDialog({ seller, open, onClose, onDone }: { seller: Mar
             <div role="alert" className="rounded-lg border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger-soft-foreground">
               {message(mutation.error)}
               {code && REFRESH_CODES.has(code) && <span className="mt-1 block">The seller has been reloaded. Check the details above, then try again.</span>}
-              {(code === "SELLER_LICENCE_EXPIRED" || code === "MANDATORY_KYC_DOCUMENTS_INCOMPLETE") && <span className="mt-1 block">Fix this in the seller&apos;s documents and profile first; retrying now will fail again.</span>}
+              {(code === "SELLER_LICENCE_EXPIRED" || code === "MANDATORY_KYC_DOCUMENTS_INCOMPLETE" || code === "SELLER_VERIFICATION_REQUIRED_BEFORE_REINSTATEMENT") && <span className="mt-1 block">Fix this in the seller&apos;s documents and profile first; retrying now will fail again.</span>}
             </div>
           ) : null}
         </div>

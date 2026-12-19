@@ -83,6 +83,29 @@ describe("E9 admin listing edit", () => {
     expect(patch.headers.get("X-Idempotency-Key")).toBeTruthy();
   });
 
+  it("FE18 LC08: a saved edit whose publish failed says so and keeps the edit", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    api([
+      { method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(detail) },
+      {
+        method: "PATCH",
+        path: `/api/v1/admin/listings/${L1}`,
+        respond: () => ok({ listingId: L1, status: "DRAFT", resultingState: "PUBLICATION_REQUIRED", resultingStateMessage: "Publication required", draftVersionId: "d", publishedVersionId: "v", rowVersion: "x", auditId: "a", allowedOperations: ["EDIT"], editCommitted: true, publishAttempted: true, publishSucceeded: false, publishFailureCode: "PRIMARY_IMAGE_MISSING", publishFailureMessage: "Primary image missing." }),
+      },
+    ]);
+    renderWithApp(routes, "/listings");
+    await screen.findByText("GI Elbow");
+    await userEvent.click(screen.getByRole("button", { name: "Edit listing" }));
+    const dlg = await screen.findByRole("dialog");
+    const price = await within(dlg).findByLabelText(/Price \(AED\)/);
+    await userEvent.clear(price);
+    await userEvent.type(price, "120");
+    await userEvent.type(within(dlg).getByLabelText(/^Reason/), "Fix price");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
+    expect(await within(dlg).findByText("Saved, but not published")).toBeInTheDocument();
+    expect(within(dlg).getByText(/Primary image missing\. Your edit is kept/)).toBeInTheDocument();
+  });
+
   it("BE-1: key features are sent only when changed, in order; removing all sends [] to clear", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     const kf = { ...detail, publishedVersion: { ...detail.publishedVersion, keyFeatures: ["Hot-dip galvanised", "BS 1387 medium"] } };

@@ -38,6 +38,15 @@ const routes = [
   { path: "/login", element: <div>login</div> },
 ];
 const ok = <T,>(data: T) => ({ body: { success: true, data } });
+/** bulk-edit-rows mock: every row passes; the result carries resultingState. */
+const bulkRows = (resultingState: string): MockRoute => ({
+  method: "POST",
+  path: "/api/v1/admin/listings/bulk-edit-rows",
+  respond: ({ body }) => {
+    const b = body as { dryRun: boolean; rows: { listingId: string }[] };
+    return ok({ jobId: "j", dryRun: b.dryRun, previewToken: "pt-1", totalRequested: b.rows.length, succeededCount: b.rows.length, skippedCount: 0, failedCount: 0, items: b.rows.map((r) => ({ listingId: r.listingId, versionId: null, outcome: "done", code: null, message: null, rowVersion: "x", fieldErrors: null, resultingState, publicationBlockers: [] })) });
+  },
+});
 const none = makeLookup([]);
 const lookups = { brand: none, condition: none, grade: none, unit: none };
 
@@ -63,9 +72,8 @@ describe("Excel listing update", () => {
     sheet.data = [COLUMNS.map((c) => c.header), r1, r2] as Cell[][];
 
     const { calls } = api([
-      { method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(d1) },
-      { method: "GET", path: `/api/v1/admin/listings/${L2}`, respond: () => ok(d2Now) },
-      { method: "PATCH", path: `/api/v1/admin/listings/${L1}`, respond: () => ok({ listingId: L1, status: "PUBLISHED", resultingState: "APPROVAL_REQUIRED", resultingStateMessage: "Approval required", draftVersionId: "d", publishedVersionId: "v", rowVersion: "x", auditId: "a", allowedOperations: [] }) },
+      { method: "POST", path: "/api/v1/admin/listings/export", respond: () => ok({ exportedAtUtc: "2026-12-19T10:00:00Z", totalCount: 2, items: [d1, d2Now], categorySchemas: null }) },
+      bulkRows("APPROVAL_REQUIRED"),
     ]);
     renderWithApp(routes, "/listings");
     await screen.findByText("GI Elbow");
@@ -82,10 +90,15 @@ describe("Excel listing update", () => {
     await userEvent.click(update);
 
     expect(await within(dlg).findByText("Updated")).toBeInTheDocument();
-    const patches = calls.filter((c) => c.method === "PATCH");
-    expect(patches).toHaveLength(1);
-    expect(patches[0].body).toEqual({ description: "New description from Excel", reason: "Catalogue clean-up", rowVersion: "AAAAAAAAB9E=", publishIfEligible: true });
-    expect(patches[0].headers.get("X-Idempotency-Key")).toBeTruthy();
+    // FE18: one export read, one preview and one confirm; no per-listing GET or PATCH.
+    expect(calls.filter((c) => c.url.pathname.endsWith("/export"))).toHaveLength(1);
+    expect(calls.some((c) => c.method === "PATCH" || (c.method === "GET" && c.url.pathname.startsWith("/api/v1/admin/listings/")))).toBe(false);
+    const bulk = calls.filter((c) => c.url.pathname.endsWith("/bulk-edit-rows"));
+    expect(bulk).toHaveLength(2);
+    const rows = [{ listingId: L1, rowVersion: "AAAAAAAAB9E=", changes: { description: "New description from Excel" } }];
+    expect(bulk[0].body).toEqual({ reason: "Catalogue clean-up", publishIfEligible: true, rows, dryRun: true, previewToken: null });
+    expect(bulk[1].body).toEqual({ reason: "Catalogue clean-up", publishIfEligible: true, rows, dryRun: false, previewToken: "pt-1" });
+    expect(bulk[1].headers.get("X-Idempotency-Key")).toMatch(/^admin_lst_rows_/);
   });
 
   it("a Warranty column added by the admin updates that category detail; a column that matches no detail is reported and ignored", async () => {
@@ -100,7 +113,7 @@ describe("Excel listing update", () => {
     const { calls } = api([
       { method: "GET", path: `/api/v1/admin/listings/${L1}`, respond: () => ok(d1) },
       { method: "GET", path: "/api/v1/catalog/categories/c/attributes", respond: () => ok(schema) },
-      { method: "PATCH", path: `/api/v1/admin/listings/${L1}`, respond: () => ok({ listingId: L1, status: "PUBLISHED", resultingState: "PUBLISHED_ACTIVE", resultingStateMessage: "Published change active", draftVersionId: null, publishedVersionId: "v2", rowVersion: "x", auditId: "a", allowedOperations: [] }) },
+      bulkRows("PUBLISHED_ACTIVE"),
     ]);
     renderWithApp(routes, "/listings");
     await screen.findByText("GI Elbow");
@@ -114,6 +127,7 @@ describe("Excel listing update", () => {
     await userEvent.click(within(dlg).getByRole("button", { name: "Update 1 listing" }));
     expect(await within(dlg).findByText("Updated")).toBeInTheDocument();
     expect(within(dlg).getByText("Saved. The change is live.")).toBeInTheDocument();
-    expect(calls.find((c) => c.method === "PATCH")!.body).toEqual({ attributes: [{ attributeDefinitionId: WARRANTY, values: ["2 years"] }], reason: "Add warranty", rowVersion: "AAAAAAAAB9E=", publishIfEligible: true });
+    // Export isn't mocked here: reading falls back to one GET per listing.
+    expect((calls.filter((c) => c.url.pathname.endsWith("/bulk-edit-rows")).at(-1)!.body as { rows: unknown[] }).rows).toEqual([{ listingId: L1, rowVersion: "AAAAAAAAB9E=", changes: { attributes: [{ attributeDefinitionId: WARRANTY, values: ["2 years"] }] } }]);
   });
 });
