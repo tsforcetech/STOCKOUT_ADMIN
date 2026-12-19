@@ -26,6 +26,12 @@ const MESSAGES: Record<string, string> = {
   INVALID_REASON: "Enter why this proof is being rejected.",
   FORBIDDEN: "Updating deliveries needs Platform Admin authority.",
   LIFECYCLE_ERROR: "The delivery update was refused. Reload the order and check its current step.",
+  // Non-card fulfilment guard (bidding-deal NonCardFulfillmentPrerequisiteGuard): delivery waits for cleared funds AND committed stock.
+  INVENTORY_COMMITMENT_INCOMPLETE:
+    "Delivery can't start yet: the payment is cleared, but the stock for this order was not locked when it cleared. The backend team must retry the stock commit for this order. Nothing was changed.",
+  PAYMENT_OBLIGATION_NOT_CLEARED: "Delivery can start only after the bank transfer or cheque is confirmed as received.",
+  PAYMENT_OBLIGATION_MISSING: "This order has no payment record, so delivery can't start. The backend team must check it. Nothing was changed.",
+  PAYMENT_RECONCILIATION_INCOMPLETE: "The payment received doesn't match (amount, currency or account). Resolve it in Payments before starting delivery.",
 };
 const message = (e: unknown) => (isApiError(e) && e.code && (MESSAGES[e.code] ?? ADMIN_ORDER_MESSAGES[e.code])) || (isApiError(e) ? e.message : "Something went wrong.");
 
