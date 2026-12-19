@@ -469,7 +469,7 @@ export function AllListings({ archive = false }: { archive?: boolean } = {}) {
         />
       )}
       {canBulkEdit && <ExcelUpdateDialog listingIds={selectedIds} open={excelOpen} onOpenChange={setExcelOpen} />}
-      {bulkMode && <BulkModerationDialog mode={dialog.mode} targets={selected} open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />}
+      {bulkMode && <BulkModerationDialog mode={dialog.mode} targets={selected} open={dialog.open} onOpenChange={(open) => setDialog((d) => ({ ...d, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={(notDone) => setSelection(Object.fromEntries(notDone.map((t) => [t.listingId, true])))} />}
     </>
   );
 }

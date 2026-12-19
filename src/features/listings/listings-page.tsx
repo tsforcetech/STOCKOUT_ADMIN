@@ -201,7 +201,7 @@ function ReviewQueue() {
           </BulkBar>
         )}
       </SectionCard>
-      <BulkModerationDialog mode={bulk.mode} targets={selected} open={bulk.open} onOpenChange={(open) => setBulk((b) => ({ ...b, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={() => setSelection({})} />
+      <BulkModerationDialog mode={bulk.mode} targets={selected} open={bulk.open} onOpenChange={(open) => setBulk((b) => ({ ...b, open }))} canPublish={can(P.CATALOG_LISTINGS_PUBLISH)} onFinished={(notDone) => setSelection(Object.fromEntries(notDone.map((t) => [t.versionId, true])))} />
     </>
   );
 }

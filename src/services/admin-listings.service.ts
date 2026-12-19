@@ -10,6 +10,8 @@ import type {
   AdminListingDetailResponse,
   AdminBulkModerationRequest,
   AdminBulkModerationResponse,
+  AdminBulkPublishRequest,
+  AdminBulkPublishResponse,
   AdminBulkEditRowsRequest,
   AdminBulkEditRowsResponse,
   AdminListingExportResponse,
@@ -34,6 +36,9 @@ export const adminListingsService = {
   /** FE18-01: one call for up to 1000 moderation decisions; per-row outcomes. Same key on an identical retry only. */
   bulkDecide: async (body: AdminBulkModerationRequest, idempotencyKey: string) =>
     unwrapData<AdminBulkModerationResponse>(await http.post<Envelope<AdminBulkModerationResponse>>(`${base}/moderation/bulk-decide`, body, { idempotencyKey })),
+  /** FE19-08: one call publishes up to 1000 approved versions; per-row outcomes and blockers. Same key only for an identical retry. */
+  bulkPublish: async (body: AdminBulkPublishRequest, idempotencyKey: string) =>
+    unwrapData<AdminBulkPublishResponse>(await http.post<Envelope<AdminBulkPublishResponse>>(`${base}/moderation/bulk-publish`, body, { idempotencyKey })),
   /** FE18-01: row edits. dryRun=true previews and returns previewToken; confirm sends the identical rows with the token. */
   bulkEditRows: async (body: AdminBulkEditRowsRequest, idempotencyKey?: string) =>
     unwrapData<AdminBulkEditRowsResponse>(await http.post<Envelope<AdminBulkEditRowsResponse>>(`${base}/bulk-edit-rows`, body, { idempotencyKey })),

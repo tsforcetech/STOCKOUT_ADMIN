@@ -107,31 +107,85 @@ describe("Listings → fast approval", () => {
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
-  it("publishes selected ready-to-publish listings, skipping ones that fail a publication check", async () => {
-    sessionStorage.setItem("stockout.admin.rt", "rt-1");
-    const item = (l: string, title: string) => ({
-      listingId: l, sellerId: "s-1", listingNumber: `LST-${l.slice(0, 8)}`, title, categoryId: "c-1", categoryName: "Cables", status: "DRAFT", currentDraftVersionId: V(l), currentDraftVersionStatus: "APPROVED",
-      publishedVersionId: null, primaryFileAssetId: null, requiresPhysicalInspection: true, isApprovedAwaitingPublication: true, isApprovedAwaitingInitialPublication: true, isApprovedAwaitingReplacementPublication: false,
-      createdAtUtc: "2026-11-10T08:00:00", updatedAtUtc: null, publishedAtUtc: null,
-    });
-    const { calls } = mockFetch([
-      ...sessionRoutes(["catalog:listings:view", "catalog:listings:publish"]),
-      { method: "GET", path: "/api/v1/admin/catalog/categories", respond: () => ({ body: { success: true, data: [] } }) },
-      { method: "GET", path: "/api/v1/admin/catalog/listings", respond: () => ({ body: { success: true, data: { items: [item(L1, "Inspected cable"), item(L2, "Inspected pump")], page: 1, pageSize: 20, totalCount: 2 } } }) },
-      { method: "GET", path: /\/versions\/[^/]+\/moderation$/, respond: ({ url }) => ({ body: detail(url.pathname.split("/")[6], "APPROVED") }) },
-      { method: "GET", path: /\/publication-eligibility$/, respond: ({ url }) => (url.pathname.includes(L2) ? { body: { isEligible: false, gates: {}, blockers: ["Primary image missing"] } } : { body: { isEligible: true, gates: {}, blockers: [] } }) },
-      { method: "POST", path: /\/publish$/, respond: () => ({ body: { rowVersion: "p" } }) },
-    ]);
+  const readyItem = (l: string, title: string) => ({
+    listingId: l, sellerId: "s-1", listingNumber: `LST-${l.slice(0, 8)}`, title, categoryId: "c-1", categoryName: "Cables", status: "DRAFT", currentDraftVersionId: V(l), currentDraftVersionStatus: "APPROVED",
+    publishedVersionId: null, primaryFileAssetId: null, requiresPhysicalInspection: true, isApprovedAwaitingPublication: true, isApprovedAwaitingInitialPublication: true, isApprovedAwaitingReplacementPublication: false,
+    createdAtUtc: "2026-11-10T08:00:00", updatedAtUtc: null, publishedAtUtc: null,
+  });
+  const readyRoutes = () => [
+    ...sessionRoutes(["catalog:listings:view", "catalog:listings:publish"]),
+    { method: "GET", path: "/api/v1/admin/catalog/categories", respond: () => ({ body: { success: true, data: [] } }) },
+    { method: "GET", path: "/api/v1/admin/catalog/listings", respond: () => ({ body: { success: true, data: { items: [readyItem(L1, "Inspected cable"), readyItem(L2, "Inspected pump")], page: 1, pageSize: 20, totalCount: 2 } } }) },
+  ];
+  const openPublish = async () => {
     renderWithApp(routes, "/listings?view=ready");
     await screen.findByText("Inspected cable");
     await userEvent.click(screen.getByRole("checkbox", { name: "Select all rows on this page" }));
     await userEvent.click(screen.getByRole("button", { name: "Publish Selected" }));
     const dlg = await screen.findByRole("dialog");
     await userEvent.click(within(dlg).getByRole("button", { name: "Publish 2" }));
+    return dlg;
+  };
+  const outcome = (l: string, over: Record<string, unknown>) => ({ listingId: l, versionId: V(l), outcome: "done", code: "PUBLISHED", message: null, rowVersion: "p", fieldErrors: null, publicationEligible: true, published: true, publicationBlockers: [], ...over });
+
+  it("publishes the selection in ONE bulk-publish call and shows the server's blockers per row (FE19-08)", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const { calls } = mockFetch([
+      ...readyRoutes(),
+      {
+        method: "POST",
+        path: "/api/v1/admin/listings/moderation/bulk-publish",
+        respond: () => ({
+          body: { success: true, data: { jobId: "j", totalRequested: 2, succeededCount: 1, skippedCount: 1, failedCount: 0, items: [outcome(L1, {}), outcome(L2, { outcome: "skipped", code: "PUBLICATION_BLOCKED", message: "Blocked", published: false, publicationEligible: false, publicationBlockers: ["Primary image missing", "Inspection not passed"] })] } },
+        }),
+      },
+    ]);
+    const dlg = await openPublish();
     expect(await within(dlg).findByText(/Finished: 1 done, 1 skipped/)).toBeInTheDocument();
-    expect(within(dlg).getByText("Primary image missing")).toBeInTheDocument();
-    await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.url.pathname.endsWith("/publish"))).toHaveLength(1));
-    expect(calls.find((c) => c.url.pathname.endsWith("/publish"))?.body).toEqual({ expectedRowVersion: "rv-11" });
+    expect(within(dlg).getByText("Published.")).toBeInTheDocument();
+    expect(within(dlg).getByText("Not published: Primary image missing; Inspection not passed.")).toBeInTheDocument();
+    const bulk = calls.filter((c) => c.url.pathname === "/api/v1/admin/listings/moderation/bulk-publish");
+    expect(bulk).toHaveLength(1);
+    expect(bulk[0].body).toEqual({ items: [L1, L2].map((l) => ({ listingId: l, versionId: V(l) })) });
+    expect(bulk[0].headers.get("X-Idempotency-Key")).toMatch(/^admin_lst_bulk_publish_/);
+    // no per-listing publish / eligibility calls any more
+    expect(calls.filter((c) => /\/publish$|publication-eligibility/.test(c.url.pathname))).toHaveLength(0);
+  });
+
+  it("retries an unknown (503) result with the SAME key and payload, and never on a key conflict", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    let n = 0;
+    const { calls } = mockFetch([
+      ...readyRoutes(),
+      {
+        method: "POST",
+        path: "/api/v1/admin/listings/moderation/bulk-publish",
+        respond: () =>
+          ++n === 1
+            ? { status: 503, body: { success: false, error: { code: "PUBLICATION_SERVICE_UNAVAILABLE", message: "Listing publication service is unavailable." } } }
+            : { body: { success: true, data: { jobId: "j", totalRequested: 2, succeededCount: 2, skippedCount: 0, failedCount: 0, items: [outcome(L1, {}), outcome(L2, {})] } } },
+      },
+    ]);
+    const dlg = await openPublish();
+    expect(await within(dlg).findAllByText(/publication service is unavailable/)).toHaveLength(2);
+    await userEvent.click(within(dlg).getByRole("button", { name: "Retry the same request" }));
+    expect(await within(dlg).findByText(/Finished: 2 done/)).toBeInTheDocument();
+    const bulk = calls.filter((c) => c.url.pathname === "/api/v1/admin/listings/moderation/bulk-publish");
+    expect(bulk).toHaveLength(2);
+    expect(bulk[1].headers.get("X-Idempotency-Key")).toBe(bulk[0].headers.get("X-Idempotency-Key"));
+    expect(bulk[1].body).toEqual(bulk[0].body);
+    expect(within(dlg).queryByRole("button", { name: "Retry the same request" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer a retry on IDEMPOTENCY_KEY_CONFLICT", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    mockFetch([
+      ...readyRoutes(),
+      { method: "POST", path: "/api/v1/admin/listings/moderation/bulk-publish", respond: () => ({ status: 409, body: { success: false, error: { code: "IDEMPOTENCY_KEY_CONFLICT", message: "conflict" } } }) },
+    ]);
+    const dlg = await openPublish();
+    expect(await within(dlg).findAllByText(/already used for a different selection/)).toHaveLength(2);
+    expect(within(dlg).queryByRole("button", { name: "Retry the same request" })).not.toBeInTheDocument();
   });
 
   it("approves from All listings → Under review in the grid, and shows draft photos through the reviewer link", async () => {

@@ -199,6 +199,25 @@ export interface AdminBulkModerationResponse {
   items: AdminBulkModerationOutcome[];
 }
 
+/** FE19-08: POST /api/v1/admin/listings/moderation/bulk-publish (catalog:listings:publish, X-Idempotency-Key required, 1–1000 items).
+ * Publishes approved, unpublished versions only; the server checks every publication gate per row. */
+export interface AdminBulkPublishRequest {
+  items: { listingId: string; versionId: string; rowVersion?: string | null }[];
+}
+export interface AdminBulkPublishOutcome extends BulkListingItemOutcome {
+  publicationEligible: boolean;
+  published: boolean;
+  publicationBlockers: string[];
+}
+export interface AdminBulkPublishResponse {
+  jobId: string;
+  totalRequested: number;
+  succeededCount: number;
+  skippedCount: number;
+  failedCount: number;
+  items: AdminBulkPublishOutcome[];
+}
+
 /** POST /api/v1/admin/listings/bulk-edit-rows (catalog:listings:edit). Preview (dryRun) then confirm with previewToken. */
 export interface AdminBulkEditRowsRequest {
   dryRun: boolean;

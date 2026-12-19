@@ -4,10 +4,9 @@ import { CheckCircleIcon, CircleIcon, CircleNotchIcon, MinusCircleIcon, WarningC
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
-import { getErrorMessage } from "@/lib/api/errors";
-import { moderationService } from "@/services/moderation.service";
+import { getErrorMessage, isApiError } from "@/lib/api/errors";
 import { adminListingsService } from "@/services/admin-listings.service";
-import type { AdminBulkModerationOutcome } from "@/api/types/admin-listing-edit";
+import type { AdminBulkModerationOutcome, AdminBulkPublishOutcome } from "@/api/types/admin-listing-edit";
 import { newId } from "@/lib/utils/id";
 import { cn } from "@/lib/utils/cn";
 import { listingKeys } from "./queries";
@@ -17,7 +16,8 @@ import { errorHint } from "./shared";
  * Fast approval / rejection / publication for many listings.
  * Approve, reject and request-changes use one POST /api/v1/admin/listings/moderation/bulk-decide per 1000 listings
  * (FE18-01, LC10): the server decides each row and returns per-row outcomes; failed rows stay visible.
- * Publish-only has no bulk endpoint, so it still uses the single-listing calls, one at a time.
+ * Publish uses one POST /api/v1/admin/listings/moderation/bulk-publish per 1000 listings (FE19-08): approved, unpublished
+ * versions only; the server runs every publication gate per row and returns the blockers. Nothing is approved by publishing.
  */
 export const BULK_DECIDE_LIMIT = 1000;
 
@@ -36,6 +36,8 @@ export interface BulkTarget {
   versionId: string;
   title: string;
   requiresPhysicalInspection: boolean;
+  /** Listing row version when the list has it; the server rejects the row with VERSION_CONFLICT if it changed. */
+  rowVersion?: string | null;
 }
 
 export type BulkMode = "approve" | "publish" | "reject";
@@ -43,14 +45,34 @@ type Mode = BulkMode;
 type RejectDecision = "REJECT" | "REQUEST_CHANGES";
 export type RowState = { status: "waiting" | "running" | "done" | "skipped" | "failed"; text?: string };
 
-async function publishOne(t: BulkTarget): Promise<RowState> {
-  const detail = await moderationService.detail(t.listingId, t.versionId);
-  const c = detail.candidateVersion;
-  if (c.versionStatus !== "APPROVED") return { status: "skipped", text: `Not ready to publish (${c.versionStatus.toLowerCase().replace(/_/g, " ")}).` };
-  const elig = await moderationService.eligibility(t.listingId, t.versionId);
-  if (!elig.isEligible) return { status: "skipped", text: elig.blockers[0] ?? "A publication check failed." };
-  await moderationService.publish(t.listingId, t.versionId, c.listingRowVersion);
-  return { status: "done", text: "Published." };
+/** FE19-08 row outcome → row text. Blockers come from the server; nothing is decided here. */
+export function publishRowState(o: AdminBulkPublishOutcome): RowState {
+  if (o.published || o.outcome === "done") return { status: "done", text: "Published." };
+  const blockers = o.publicationBlockers?.filter(Boolean) ?? [];
+  if (o.code === "VERSION_CONFLICT") return { status: "failed", text: "Changed since you selected it. Refresh the list, check it and publish again." };
+  if (o.code === "LISTING_NOT_FOUND") return { status: "failed", text: "Listing not found. It may have been removed." };
+  if (o.code === "INVALID_ITEM_REFERENCE") return { status: "failed", text: "This row has no valid listing or version reference." };
+  if (o.code === "PUBLICATION_BLOCKED" || blockers.length) return { status: o.outcome === "failed" ? "failed" : "skipped", text: `Not published: ${blockers.length ? blockers.join("; ") : o.message || "a publication check failed"}.` };
+  return { status: o.outcome === "skipped" ? "skipped" : "failed", text: o.message || o.code || "Not published." };
+}
+
+/** Whole-request errors from bulk-publish. `retry` = the outcome is unknown, so the same request (same key) may be sent again. */
+const PUBLISH_REQUEST_ERRORS: Record<string, { text: string; retry: boolean }> = {
+  IDEMPOTENCY_KEY_REQUIRED: { text: "The request was missing its idempotency key. Close and try again.", retry: false },
+  INVALID_BULK_ITEM_COUNT: { text: "Select between 1 and 1000 listings.", retry: false },
+  IDEMPOTENCY_KEY_CONFLICT: { text: "This request key was already used for a different selection. Close, refresh and select again.", retry: false },
+  IDEMPOTENCY_REQUEST_IN_PROGRESS: { text: "This publish request is still being processed. Wait a moment, then retry to see its result.", retry: true },
+  PUBLICATION_SERVICE_UNAVAILABLE: { text: "The publication service is unavailable. Nothing was published by this request; retry later.", retry: true },
+};
+export function publishRequestError(e: unknown): { text: string; retry: boolean } {
+  if (isApiError(e)) {
+    if (e.code && PUBLISH_REQUEST_ERRORS[e.code]) return PUBLISH_REQUEST_ERRORS[e.code];
+    if (e.status === 403) return { text: "You don't have permission to publish listings (catalog:listings:publish).", retry: false };
+    const ref = e.traceId || e.correlationId || e.requestId;
+    const text = `${errorHint(e) ?? getErrorMessage(e)}${ref ? ` (ref ${ref})` : ""}`;
+    return { text, retry: e.kind === "network" || e.kind === "timeout" || e.kind === "server" || e.kind === "unavailable" };
+  }
+  return { text: getErrorMessage(e), retry: true };
 }
 
 export function BulkModerationDialog({
@@ -67,7 +89,8 @@ export function BulkModerationDialog({
   onOpenChange: (open: boolean) => void;
   /** catalog:listings:publish — offered as "also publish" after approval. */
   canPublish: boolean;
-  onFinished: () => void;
+  /** Called with the listings that were not completed (failed, skipped or not confirmed) so they stay selected. */
+  onFinished: (notDone: BulkTarget[]) => void;
 }) {
   const qc = useQueryClient();
   const [alsoPublish, setAlsoPublish] = React.useState(canPublish);
@@ -75,13 +98,19 @@ export function BulkModerationDialog({
   const [reason, setReason] = React.useState("");
   const [notes, setNotes] = React.useState("");
   const reasonMissing = mode === "reject" && !reason.trim();
-  const [rows, setRows] = React.useState<Record<string, RowState>>({});
+  const [rows, setRowState] = React.useState<Record<string, RowState>>({});
+  const rowsRef = React.useRef<Record<string, RowState>>({});
+  const setRows = (next: Record<string, RowState> | ((r: Record<string, RowState>) => Record<string, RowState>)) => {
+    rowsRef.current = typeof next === "function" ? next(rowsRef.current) : next;
+    setRowState(rowsRef.current);
+  };
   const [phase, setPhase] = React.useState<"confirm" | "running" | "finished">("confirm");
-  const stop = React.useRef(false);
   /** One key per chunk, kept for the life of the dialog so a retry of the same decision is not applied twice. */
   const keys = React.useRef<string[]>([]);
   // The selection behind `targets` is cleared when the run ends; keep the list this dialog was opened with.
   const [list, setList] = React.useState<BulkTarget[]>(targets);
+  /** Publish chunks whose result is unknown (network / 5xx / in progress): retried with the SAME key and payload only. */
+  const [uncertain, setUncertain] = React.useState<number[]>([]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -92,8 +121,8 @@ export function BulkModerationDialog({
     setDecision("REJECT");
     setReason("");
     setNotes("");
-    stop.current = false;
     keys.current = [];
+    setUncertain([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot only when the dialog opens
   }, [open, canPublish]);
 
@@ -104,10 +133,6 @@ export function BulkModerationDialog({
     const publish = mode === "approve" && alsoPublish && canPublish;
     for (let i = 0, c = 0; i < list.length; i += BULK_DECIDE_LIMIT, c++) {
       const chunk = list.slice(i, i + BULK_DECIDE_LIMIT);
-      if (stop.current) {
-        setRows((r) => ({ ...r, ...Object.fromEntries(chunk.map((t) => [t.versionId, { status: "skipped", text: "Stopped before this one." } as RowState])) }));
-        continue;
-      }
       setRows((r) => ({ ...r, ...Object.fromEntries(chunk.map((t) => [t.versionId, { status: "running" } as RowState])) }));
       keys.current[c] ??= `admin_lst_bulk_${action.toLowerCase()}_${newId()}`;
       try {
@@ -137,35 +162,55 @@ export function BulkModerationDialog({
     }
   };
 
-  const run = async () => {
-    setPhase("running");
-    stop.current = false;
-    if (mode !== "publish") {
-      await runBulk();
-      await qc.invalidateQueries({ queryKey: listingKeys.all });
-      await qc.invalidateQueries({ queryKey: ["inspections"] });
-      setPhase("finished");
-      onFinished();
-      return;
-    }
-    for (const t of list) {
-      if (stop.current) {
-        setRows((r) => ({ ...r, [t.versionId]: { status: "skipped", text: "Stopped before this one." } }));
-        continue;
-      }
-      setRows((r) => ({ ...r, [t.versionId]: { status: "running" } }));
-      let result: RowState;
+  const runPublish = async (only?: number[]) => {
+    const unknown: number[] = [];
+    for (let i = 0, c = 0; i < list.length; i += BULK_DECIDE_LIMIT, c++) {
+      if (only && !only.includes(c)) continue;
+      const chunk = list.slice(i, i + BULK_DECIDE_LIMIT);
+      setRows((r) => ({ ...r, ...Object.fromEntries(chunk.map((t) => [t.versionId, { status: "running" } as RowState])) }));
+      keys.current[c] ??= `admin_lst_bulk_publish_${newId()}`;
       try {
-        result = await publishOne(t);
+        const res = await adminListingsService.bulkPublish(
+          { items: chunk.map((t) => ({ listingId: t.listingId, versionId: t.versionId, ...(t.rowVersion ? { rowVersion: t.rowVersion } : {}) })) },
+          keys.current[c],
+        );
+        setRows((r) => {
+          const next = { ...r };
+          for (const t of chunk) {
+            const o = res.items.find((x) => x.versionId === t.versionId) ?? res.items.find((x) => x.listingId === t.listingId);
+            next[t.versionId] = o ? publishRowState(o) : { status: "failed", text: "No result returned for this listing. Refresh and check it." };
+          }
+          return next;
+        });
       } catch (e) {
-        result = { status: "failed", text: errorHint(e) ?? getErrorMessage(e) };
+        const { text, retry } = publishRequestError(e);
+        if (retry) unknown.push(c);
+        setRows((r) => ({ ...r, ...Object.fromEntries(chunk.map((t) => [t.versionId, { status: "failed", text } as RowState])) }));
       }
-      setRows((r) => ({ ...r, [t.versionId]: result }));
     }
+    setUncertain(unknown);
+    return unknown;
+  };
+
+  const finish = async (states: () => Record<string, RowState>) => {
     await qc.invalidateQueries({ queryKey: listingKeys.all });
     await qc.invalidateQueries({ queryKey: ["inspections"] });
     setPhase("finished");
-    onFinished();
+    const st = states();
+    onFinished(list.filter((t) => st[t.versionId]?.status !== "done"));
+  };
+
+  const retryUncertain = async () => {
+    setPhase("running");
+    await runPublish(uncertain);
+    await finish(() => rowsRef.current);
+  };
+
+  const run = async () => {
+    setPhase("running");
+    if (mode === "publish") await runPublish();
+    else await runBulk();
+    await finish(() => rowsRef.current);
   };
 
   const done = Object.values(rows).filter((r) => r.status === "done").length;
@@ -183,7 +228,7 @@ export function BulkModerationDialog({
             ? "Every selected listing gets the same decision in one request. The server checks each one; listings that changed meanwhile are reported below."
             : mode === "approve"
             ? "All selected listings are approved in one request. The server checks each one and reports any it couldn't approve or publish."
-            : "Each listing is checked against the publication gates and published, one at a time. Listings that fail a check are skipped and listed below."
+            : "All selected listings are sent in one request. Only approved, unpublished versions are published; the server checks every publication gate and reports the blockers for any it couldn't publish."
         }
         footer={
           phase === "confirm" ? (
@@ -196,17 +241,18 @@ export function BulkModerationDialog({
               </Button>
             </>
           ) : phase === "running" ? (
-            mode === "publish" ? (
-              <Button variant="secondary" onClick={() => (stop.current = true)}>
-                Stop after the current listing
-              </Button>
-            ) : (
-              <Button variant="secondary" disabled>
-                Working…
-              </Button>
-            )
+            <Button variant="secondary" disabled>
+              Working…
+            </Button>
           ) : (
-            <Button onClick={() => onOpenChange(false)}>Close</Button>
+            <>
+              {mode === "publish" && uncertain.length > 0 && (
+                <Button variant="secondary" onClick={() => void retryUncertain()} data-testid="bulk-publish-retry">
+                  Retry the same request
+                </Button>
+              )}
+              <Button onClick={() => onOpenChange(false)}>Close</Button>
+            </>
           )
         }
       >
@@ -261,6 +307,8 @@ export function BulkModerationDialog({
         {phase !== "confirm" && (
           <p className="mb-3 text-sm text-foreground" role="status" aria-live="polite">
             {phase === "running" ? `Working… ${done + failed + skipped} of ${list.length}` : `Finished: ${done} done${skipped ? `, ${skipped} skipped` : ""}${failed ? `, ${failed} failed` : ""}.`}
+            {phase === "finished" && mode === "publish" && uncertain.length > 0 && " Some results are unknown; retry the same request to get them. Listings already published are not published twice."}
+            {phase === "finished" && done < list.length && " Listings that weren't completed stay selected."}
           </p>
         )}
 
