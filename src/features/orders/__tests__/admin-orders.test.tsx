@@ -300,6 +300,43 @@ describe("E5 accept / reject for the seller; E2 verify proof", () => {
     expect((post.body as { idempotencyKey: string }).idempotencyKey).toMatch(/^admin_so_confirm_/);
   });
 
+  it("FE18-08C: accepts part of a Rev.02 unpaid order with per-line quantities and a reason", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const base = detail().order.subOrders[0];
+    const item = { ...base.items[0], orderLineId: "l-1", quantity: 100, orderedQuantity: 100, isWholeLot: false, titleSnapshot: "York FCU" };
+    const { calls } = mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: pending({ allowedOperations: ["CONFIRM_FOR_SELLER"], policyVersion: "STK-POL-BSP-001_R02", paidAtUtc: null, items: [item] }) }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "POST", path: `${BASE}/suborders/s-1/confirm`, respond: () => ({ body: {} }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Accept for seller" }));
+    const form = screen.getByRole("form", { name: "Accept for seller" });
+    await userEvent.click(within(form).getByLabelText(/only part of the order/));
+    const qty = within(form).getByLabelText("Accepted");
+    await userEvent.clear(qty);
+    await userEvent.type(qty, "20");
+    await userEvent.type(within(form).getByLabelText(/What did the seller say/), "Only 20 in stock");
+    const submit = within(form).getByRole("button", { name: "Accept part for seller" });
+    expect(submit).toBeDisabled();
+    await userEvent.type(within(form).getByLabelText(/Why less of York FCU/), "Only 20 units left");
+    await userEvent.click(submit);
+    await screen.findByText(/Part accepted for the seller/);
+    const post = calls.find((c) => c.url.pathname.endsWith("/confirm"))!;
+    expect(post.body).toMatchObject({ lines: [{ orderLineId: "l-1", acceptedQuantity: 20, partialReason: "Only 20 units left" }] });
+  });
+
+  it("FE18-08C: offers no part-acceptance for older or paid orders", async () => {
+    const { canPartiallyConfirm, buildConfirmLines } = await import("../partial-confirm");
+    expect(canPartiallyConfirm({ policyVersion: "STK-POL-BSP-001_R01", paidAtUtc: null })).toBe(false);
+    expect(canPartiallyConfirm({ policyVersion: "STK-POL-BSP-001_R02", paidAtUtc: "2026-12-19T00:00:00Z" })).toBe(false);
+    const lot = { orderLineId: "a", quantity: 5, isWholeLot: true } as never;
+    expect(buildConfirmLines([lot], { a: { qty: "3", reason: "x" } }).errors.a).toMatch(/Whole lot/);
+    expect(buildConfirmLines([lot], { a: { qty: "5", reason: "" } }).lines).toBeUndefined();
+    expect(buildConfirmLines([lot], { a: { qty: "0", reason: "none" } }).allZero).toBe(true);
+  });
+
   it("shows no buttons when the server doesn't allow acting for the seller", async () => {
     sessionStorage.setItem("stockout.admin.rt", "rt-1");
     mockFetch([

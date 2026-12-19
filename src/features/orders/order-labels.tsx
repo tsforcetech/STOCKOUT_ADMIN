@@ -113,6 +113,12 @@ export const showFulfilmentBadge = (status: string, fulfillmentStatus: string | 
 export const canCancelOrder = (status: string, captured: boolean, capturedAmount = 0) => (status === "PENDING_CONFIRMATION" || status === "CONFIRMED") && !captured && !(capturedAmount > 0);
 
 export const ADMIN_ORDER_MESSAGES: Record<string, string> = {
+  PARTIAL_CONFIRMATION_NOT_ALLOWED: "Part-acceptance is only possible for new (Rev.02) orders that are not paid yet. Accept or reject the whole part instead.",
+  INVALID_ACCEPTED_QUANTITY: "An accepted quantity is not valid. Use a number from 0 up to the ordered quantity.",
+  ACCEPTED_QUANTITY_EXCEEDS_ORDERED: "An accepted quantity is more than the buyer ordered.",
+  MANDATORY_PARTIAL_REJECTION_REASON: "Give a reason for every item where less than the ordered quantity is accepted.",
+  WHOLE_LOT_REQUIRED: "A whole-lot item can only be accepted in full or not at all.",
+  MINIMUM_ORDER_QUANTITY_NOT_MET: "An accepted quantity is below the listing's minimum order quantity.",
   INVALID_SUB_ORDER_STATE: "This part is no longer waiting for the seller. Refresh the page to see its current state.",
   ORDER_EXPIRED_OR_CANCELLED: "This order is cancelled or its payment has expired, so it can't be accepted or rejected now.",
   MANDATORY_ADMIN_REASON: "Write what the seller told you.",

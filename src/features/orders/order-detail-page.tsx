@@ -16,6 +16,8 @@ import { isApiError } from "@/lib/api/errors";
 import { formatMoney, formatNumber, humanize } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
 import { DeliveryBookingsPanel } from "./delivery-bookings-panel";
+import { buildConfirmLines, canPartiallyConfirm, orderedQty, type LineDraft } from "./partial-confirm";
+import { Input } from "@/components/ui/input";
 import { InvoiceRecovery } from "./invoice-recovery";
 import type { AdminDeliveryPricingBreakdownDto, AdminOrderDetailDto, AdminSubOrderDto, AdminTimelineEventDto } from "@/api/types/admin-orders";
 import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
@@ -48,6 +50,7 @@ function SellerPart({ so, currency, orderId }: { so: AdminSubOrderDto; currency:
           <SubStatusBadge value={so.status} />
           {showFulfilmentBadge(so.status, so.fulfillmentStatus) && <SubStatusBadge value={so.fulfillmentStatus!} />}
           {so.isEscalated && <Badge tone="warning">Escalated</Badge>}
+          {so.isPartiallyConfirmed && <Badge tone="warning">Partly accepted</Badge>}
         </div>
       </div>
       <ul className="divide-y divide-border">
@@ -59,6 +62,12 @@ function SellerPart({ so, currency, orderId }: { so: AdminSubOrderDto; currency:
               <p className="text-xs text-muted-foreground">
                 {it.isWholeLot ? "Whole lot" : `Qty ${formatNumber(it.quantity)}`} · {formatMoney(it.unitPrice, it.currency)} each
               </p>
+              {it.rejectedQuantity != null && it.rejectedQuantity > 0 && (
+                <p className="text-xs text-warning-soft-foreground" data-testid="partial-line">
+                  Seller accepted {formatNumber(it.acceptedQuantity ?? 0)} of {formatNumber(orderedQty(it))} · {formatNumber(it.rejectedQuantity)} not supplied
+                  {it.partialRejectionReason ? ` — ${it.partialRejectionReason}` : ""}
+                </p>
+              )}
             </div>
             <span className="shrink-0 font-medium">{formatMoney(it.lineTotal, it.currency)}</span>
           </li>
@@ -132,10 +141,17 @@ function ActForSeller({ so }: { so: AdminSubOrderDto }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<unknown>(null);
   const [done, setDone] = React.useState<string | null>(null);
+  const [partial, setPartial] = React.useState(false);
+  const [drafts, setDrafts] = React.useState<Record<string, LineDraft>>({});
   const key = React.useRef("");
+  const partialAllowed = canPartiallyConfirm(so);
+  const decision = partial ? buildConfirmLines(so.items, drafts) : null;
+  const partialInvalid = !!decision && (Object.keys(decision.errors).length > 0 || decision.allZero);
 
   const open = (m: "confirm" | "reject") => {
     key.current = `admin_so_${m}_${newId()}`;
+    setPartial(false);
+    setDrafts({});
     setReason("");
     setError(null);
     setMode(m);
@@ -148,8 +164,13 @@ function ActForSeller({ so }: { so: AdminSubOrderDto }) {
     try {
       const r = reason.trim();
       if (mode === "confirm") {
-        await adminOrdersService.confirmForSeller(so.subOrderId, { reason: r, contactedSellerVia: via, rowVersion: so.rowVersion, idempotencyKey: key.current });
-        setDone("Accepted for the seller. The seller and buyer are notified and the order moves on as if the seller accepted it.");
+        const lines = decision?.lines;
+        await adminOrdersService.confirmForSeller(so.subOrderId, { reason: r, contactedSellerVia: via, rowVersion: so.rowVersion, idempotencyKey: key.current, ...(lines ? { lines } : {}) });
+        setDone(
+          lines
+            ? "Part accepted for the seller. The buyer pays only for the accepted quantities; the rest is released."
+            : "Accepted for the seller. The seller and buyer are notified and the order moves on as if the seller accepted it.",
+        );
       } else {
         await adminOrdersService.rejectForSeller(so.subOrderId, { reasonCode: "", reason: r, note: null, rowVersion: so.rowVersion, idempotencyKey: key.current });
         setDone("Rejected for the seller. The buyer is notified and is not charged for this part.");
@@ -200,10 +221,30 @@ function ActForSeller({ so }: { so: AdminSubOrderDto }) {
           aria-label={mode === "confirm" ? "Accept for seller" : "Reject for seller"}
           onSubmit={(e) => {
             e.preventDefault();
-            if (reason.trim()) void submit();
+            if (reason.trim() && !partialInvalid) void submit();
           }}
         >
           {error ? <Notice tone="danger">{adminMessage(error)}</Notice> : null}
+          {mode === "confirm" && partialAllowed && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={partial}
+                onChange={(e) => {
+                  key.current = `admin_so_confirm_${newId()}`;
+                  setPartial(e.target.checked);
+                }}
+              />
+              The seller can supply only part of the order
+            </label>
+          )}
+          {mode === "confirm" && partial && (
+            <PartialLines items={so.items} drafts={drafts} errors={decision?.errors ?? {}} onChange={(id, d) => {
+              key.current = `admin_so_confirm_${newId()}`;
+              setDrafts((prev) => ({ ...prev, [id]: d }));
+            }} />
+          )}
+          {mode === "confirm" && decision?.allZero && <Notice tone="warning">Nothing is accepted. Use “Reject for seller” instead.</Notice>}
           {mode === "confirm" && (
             <FormField label="How did you reach the seller?" htmlFor={`via-${so.subOrderId}`} required>
               <NativeSelect id={`via-${so.subOrderId}`} value={via} onChange={(e) => setVia(e.target.value)}>
@@ -224,8 +265,8 @@ function ActForSeller({ so }: { so: AdminSubOrderDto }) {
             <Textarea id={`act-reason-${so.subOrderId}`} rows={2} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
           </FormField>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" size="sm" variant={mode === "confirm" ? "action" : "danger"} loading={busy} disabled={!reason.trim()}>
-              {mode === "confirm" ? "Accept for seller" : "Reject for seller"}
+            <Button type="submit" size="sm" variant={mode === "confirm" ? "action" : "danger"} loading={busy} disabled={!reason.trim() || partialInvalid}>
+              {mode === "confirm" ? (decision?.lines ? "Accept part for seller" : "Accept for seller") : "Reject for seller"}
             </Button>
             <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => setMode(null)}>
               Back
@@ -234,6 +275,49 @@ function ActForSeller({ so }: { so: AdminSubOrderDto }) {
         </form>
       )}
     </div>
+  );
+}
+
+/** FE18-08C: accepted quantity per item, with a reason wherever less than ordered is accepted. */
+function PartialLines({ items, drafts, errors, onChange }: { items: AdminSubOrderDto["items"]; drafts: Record<string, LineDraft>; errors: Record<string, string>; onChange: (id: string, d: LineDraft) => void }) {
+  return (
+    <ul className="space-y-3" aria-label="Accepted quantities">
+      {items.map((it) => {
+        const ordered = orderedQty(it);
+        const d = drafts[it.orderLineId] ?? { qty: String(ordered), reason: "" };
+        const reduced = Number(d.qty) < ordered;
+        return (
+          <li key={it.orderLineId} className="rounded-md border border-border p-3 text-sm">
+            <p className="font-medium text-foreground">{it.titleSnapshot || "Item"}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label htmlFor={`acc-${it.orderLineId}`} className="text-muted-foreground">
+                Accepted
+              </label>
+              <Input
+                id={`acc-${it.orderLineId}`}
+                inputMode="decimal"
+                className="h-9 w-28 text-right"
+                value={d.qty}
+                aria-invalid={!!errors[it.orderLineId]}
+                onChange={(e) => onChange(it.orderLineId, { ...d, qty: e.target.value })}
+              />
+              <span className="text-muted-foreground">of {formatNumber(ordered)} ordered{it.isWholeLot ? " (whole lot)" : ""}</span>
+            </div>
+            {reduced && (
+              <Input
+                aria-label={`Why less of ${it.titleSnapshot || "this item"}`}
+                placeholder="Why less? (shown to the buyer)"
+                maxLength={500}
+                className="mt-2 h-9"
+                value={d.reason}
+                onChange={(e) => onChange(it.orderLineId, { ...d, reason: e.target.value })}
+              />
+            )}
+            {errors[it.orderLineId] && <p className="mt-1 text-xs text-danger-soft-foreground">{errors[it.orderLineId]}</p>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

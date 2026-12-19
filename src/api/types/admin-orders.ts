@@ -100,6 +100,12 @@ export interface AdminOrderLineDto {
   lineSubtotal: number;
   lineTotal: number;
   isWholeLot: boolean;
+  /** FE18-08C (OrderLineSnapshotDto): ordered vs seller-accepted quantity; rejected = ordered − accepted. */
+  orderedQuantity?: number | null;
+  acceptedQuantity?: number | null;
+  rejectedQuantity?: number | null;
+  partialRejectionReason?: string | null;
+  minOrderQuantity?: number | null;
 }
 
 export interface AdminStatusHistoryDto {
@@ -150,6 +156,14 @@ export interface AdminSubOrderDto {
   sellerContact?: AdminSellerContactDto | null;
   /** E5: CONFIRM_FOR_SELLER / REJECT_FOR_SELLER when the server allows them now. */
   allowedOperations?: string[] | null;
+  /** Persisted order policy: REV00_DISCLOSED_AGENT, STK-POL-BSP-001_R01, STK-POL-BSP-001_R02 (confirm before payment). */
+  policyVersion?: string | null;
+  paidAtUtc?: string | null;
+  /** FE18-08C: the seller (or an admin for them) accepted less than ordered. */
+  isPartiallyConfirmed?: boolean | null;
+  partialRejectionReason?: string | null;
+  orderedMaterialSubtotal?: number | null;
+  acceptedMaterialSubtotal?: number | null;
 }
 
 export interface AdminSellerContactDto {
@@ -166,6 +180,14 @@ export interface AdminConfirmForSellerRequest {
   contactedSellerVia: string | null;
   rowVersion: string;
   idempotencyKey: string;
+  /** FE18-08C: per-line accepted quantities; omit to accept every line in full. Rev.02 unpaid orders only. */
+  lines?: AdminConfirmLine[];
+}
+/** SellerConfirmOrderLineRequestDto. partialReason is required when acceptedQuantity < ordered. */
+export interface AdminConfirmLine {
+  orderLineId: string;
+  acceptedQuantity: number;
+  partialReason?: string | null;
 }
 /** AdminRejectForSellerRequestDto: reasonCode left empty so the free-text reason is used (no invented code list). */
 export interface AdminRejectForSellerRequest {
