@@ -6,6 +6,7 @@ import {
   GearSixIcon,
   MagnifyingGlassIcon,
   PackageIcon,
+  ReceiptIcon,
   ShieldCheckIcon,
   SquaresFourIcon,
   StorefrontIcon,
@@ -23,8 +24,10 @@ import { cn } from "@/lib/utils/cn";
 import { useFeatureFlagsQuery, useSettingsQuery } from "./queries";
 import { SettingRow } from "./setting-row";
 import { FlagRow } from "./flag-row";
+import { TaxSettingsCard } from "./tax-settings-card";
 
 const FLAGS = "feature-flags";
+const TAX = "tax";
 
 function categoryIcon(category: string): Icon {
   const c = category.toLowerCase();
@@ -66,20 +69,22 @@ export default function SettingsPage() {
 
   const nav = [
     { value: "", label: "All settings", icon: SquaresFourIcon, count: (settingsQ.data?.length ?? 0) + flags.length },
+    ...(canSettings ? [{ value: TAX, label: "Tax (VAT)", icon: ReceiptIcon, count: 1 }] : []),
     ...groups.map((g) => ({ value: g.category, label: humanize(g.category), icon: categoryIcon(g.category), count: g.items.length })),
     ...(canFlags ? [{ value: FLAGS, label: "Feature flags", icon: FlagIcon, count: flags.length }] : []),
   ];
   const section = nav.some((n) => n.value === state.section) ? state.section : "";
 
+  const showTax = canSettings && (!section || section === TAX) && (!q || "tax vat trn".includes(q) || q.includes("vat"));
   const visibleGroups = groups
-    .filter((g) => !section || section === g.category)
+    .filter((g) => (!section || section === g.category) && section !== TAX)
     .map((g) => ({ ...g, items: g.items.filter((s) => matches(q, s.name, s.key, s.description, g.category)) }))
     .filter((g) => g.items.length > 0);
   const showFlags = canFlags && (!section || section === FLAGS);
   const visibleFlags = showFlags ? flags.filter((f) => matches(q, f.name, f.key, f.description)) : [];
 
   const loading = (canSettings && settingsQ.isLoading) || (canFlags && flagsQ.isLoading);
-  const nothing = !loading && visibleGroups.length === 0 && visibleFlags.length === 0 && !settingsQ.error && !flagsQ.error;
+  const nothing = !loading && !showTax && visibleGroups.length === 0 && visibleFlags.length === 0 && !settingsQ.error && !flagsQ.error;
 
   return (
     <>
@@ -136,6 +141,7 @@ export default function SettingsPage() {
         </aside>
 
         <div className="min-w-0 space-y-6">
+          {showTax && <TaxSettingsCard canUpdate={can(P.SETTINGS_UPDATE)} />}
           {loading && <SettingsSkeleton />}
           {canSettings && settingsQ.error && (!section || section !== FLAGS) && <ErrorState error={settingsQ.error} onRetry={() => settingsQ.refetch()} title="Couldn't load platform settings" />}
           {canFlags && flagsQ.error && showFlags && <ErrorState error={flagsQ.error} onRetry={() => flagsQ.refetch()} title="Couldn't load feature flags" />}

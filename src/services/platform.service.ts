@@ -30,6 +30,7 @@ import type {
   UpdateUserProfileRequest,
   UserProfileResponse,
 } from "@/api/types/user-organization";
+import type { AdminTaxSettings, UpdateTaxSettingsRequest } from "@/api/types/tax-settings";
 
 /**
  * user-organization: /api/v1/platform/*, /api/v1/users/*.
@@ -102,6 +103,10 @@ export const platformService = {
   revokeAdminRole: (userId: string, roleCode: string) => del<boolean>(`/api/v1/platform/admins/${seg(userId)}/roles/${seg(roleCode)}`),
 
   // Settings & feature flags (optimistic concurrency via expectedVersion)
+  /** FE18-07: admin view of platform tax settings (TRN + version). settings.view. */
+  taxSettings: (signal?: AbortSignal) => get<AdminTaxSettings>("/api/v1/platform/tax-settings/admin", signal),
+  /** FE18-07: PUT /api/v1/platform/tax-settings with expectedVersion; 409 VERSION_CONFLICT on a stale version. settings.update. */
+  updateTaxSettings: (body: UpdateTaxSettingsRequest) => put<AdminTaxSettings>("/api/v1/platform/tax-settings", body),
   settings: (signal?: AbortSignal) => get<PlatformSettingResponse[]>("/api/v1/platform/settings", signal),
   updateSetting: (key: string, body: UpdatePlatformSettingRequest) => put<PlatformSettingResponse>(`/api/v1/platform/settings/${seg(key)}`, body),
   resetSetting: (key: string, expectedVersion: number) => post<PlatformSettingResponse>(`/api/v1/platform/settings/${seg(key)}/reset`, { expectedVersion }),

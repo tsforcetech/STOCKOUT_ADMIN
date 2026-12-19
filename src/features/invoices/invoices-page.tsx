@@ -1,4 +1,4 @@
-import { showVat, VAT_ENABLED } from "@/lib/tax";
+import { isVatEnabled, showVat } from "@/lib/tax";
 import * as React from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,7 +31,7 @@ import { formatUtcDateTime } from "@/features/team/utc";
 
 export const DOC_TYPES: Array<[string, string]> = [
   ["SELLER_MATERIALS_TAX_INVOICE", "Seller tax invoice"],
-  ["SELLER_MATERIALS_COMMERCIAL_INVOICE", VAT_ENABLED ? "Seller commercial invoice (no VAT)" : "Seller commercial invoice"],
+  ["SELLER_MATERIALS_COMMERCIAL_INVOICE", isVatEnabled() ? "Seller commercial invoice (no VAT)" : "Seller commercial invoice"],
   ["STOCKOUT_DELIVERY_TAX_INVOICE", "StockOut delivery invoice"],
   ["STOCKOUT_SERVICE_CHARGE_INVOICE", "StockOut service charge invoice"],
   ["MATERIALS_CREDIT_NOTE", "Materials credit note"],
