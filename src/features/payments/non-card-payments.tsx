@@ -29,6 +29,7 @@ import {
 import { Notice, fmtUtc } from "@/features/listings/shared";
 import { Execution } from "./execution";
 import { ExecutionBlocked, ObligationActions, UnmatchedReceipts, VerifyEvidence, VoidReceipt } from "./non-card-actions";
+import { StockCommitment } from "./stock-commitment";
 
 /**
  * Bank transfer and cheque payments (PAYMENT-METHODS-01). Finance records here what it confirmed outside StockOut:
@@ -484,6 +485,7 @@ function PaymentDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 </li>
               ))}
             </Section>
+            <StockCommitment d={d} />
             {d.cheque && (
               <div>
                 <h3 className="mb-2 font-heading text-base font-bold">

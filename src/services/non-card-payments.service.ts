@@ -11,6 +11,8 @@ import type {
   ConfirmChequeClearanceRequest,
   ConfirmNonCardRefundRequest,
   PaymentEvidenceDto,
+  ReconcileInventoryCommitmentRequest,
+  ReconcileReservationLinkageRequest,
   RecordBankReceiptRequest,
   RecordChequeDepositRequest,
   RecordChequeReceiptRequest,
@@ -50,6 +52,12 @@ export const nonCardPaymentsService = {
   /** E4: void a wrongly recorded receipt (kept in history, never deleted); then re-record the correct one. */
   voidReceipt: (receiptId: string, body: VoidPaymentReceiptRequest) => http.post<VoidPaymentReceiptResponse>(`${base}/non-card/receipts/${seg(receiptId)}/void`, body),
   confirmRefund: (obligationId: string, body: ConfirmNonCardRefundRequest) => http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/refunds/confirm`, body),
+  /** FE19-11: retry locking the stock for a cleared bank transfer / cheque payment. Moves no money. */
+  reconcileInventoryCommit: (obligationId: string, body: ReconcileInventoryCommitmentRequest) =>
+    http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/reconcile-inventory-commit`, body),
+  /** FE19-11C: repair the payment-to-stock-hold link on older Rev02 orders, then lock the stock. Moves no money. */
+  reconcileReservationLinkage: (obligationId: string, body: ReconcileReservationLinkageRequest) =>
+    http.post<AdminPaymentDetailDto>(`${base}/${seg(obligationId)}/reconcile-reservation-linkage`, body),
 };
 
 export const nonCardPaymentKeys = {

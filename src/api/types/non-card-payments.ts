@@ -174,6 +174,48 @@ export interface AdminPaymentDetailDto {
   allowedOperations?: FinanceOperation[] | null;
   /** v1.2 §35: per-operation capability, keyed by operation. */
   operationCapabilities?: Partial<Record<FinanceOperation, OperationCapability>> | null;
+  /** FE19-11: stock holds linked to this payment. Missing on older servers. */
+  reservationLinks?: PaymentReservationLinkDto[] | null;
+  /** FE19-11: background jobs run after clearance (e.g. COMMIT_INVENTORY). */
+  sideEffects?: PaymentSideEffectDto[] | null;
+}
+
+/** FE19-11 (PaymentMethodContracts.cs PaymentReservationLinkDto). */
+export interface PaymentReservationLinkDto {
+  linkId: string;
+  subOrderId: string | null;
+  orderLineId: string | null;
+  listingId: string;
+  reservationId: string;
+  quantity: number;
+  /** HELD | COMMITTED | COMMIT_FAILED | RELEASED | RELEASE_FAILED */
+  status: string;
+  lastError: string | null;
+  updatedAtUtc: string;
+}
+
+/** FE19-11 (PaymentMethodContracts.cs PaymentSideEffectDto). */
+export interface PaymentSideEffectDto {
+  sideEffectId: string;
+  effectType: string;
+  /** PENDING | PROCESSING | COMPLETED | FAILED | FAILED_RECONCILIATION */
+  status: string;
+  attemptCount: number;
+  lastError: string | null;
+  nextRetryAtUtc: string | null;
+  leaseOwner: string | null;
+  leaseExpiresAtUtc: string | null;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
+export interface ReconcileInventoryCommitmentRequest {
+  reason: string | null;
+}
+export interface ReconcileReservationLinkageRequest {
+  orderNumber: string | null;
+  triggerInventoryCommit: boolean;
+  reason: string | null;
 }
 
 export type FinanceOperation =
