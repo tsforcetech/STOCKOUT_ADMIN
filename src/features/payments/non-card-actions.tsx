@@ -132,9 +132,18 @@ function FinanceAction({
     return undefined;
   };
   const invalid = fields.some((f) => missing(f));
+  const missingLabels = fields.filter((f) => missing(f)).map((f) => f.label);
   const run = async () => {
     setTouched(true);
-    if (busy || invalid) return;
+    if (busy) return;
+    if (invalid) {
+      // Bring the first empty field into view: the form scrolls, so its note can be out of sight.
+      const first = fields.find((f) => missing(f));
+      const el = first ? document.getElementById(`${idBase}-${first.name}`) : null;
+      el?.scrollIntoView?.({ block: "center" });
+      el?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -169,7 +178,7 @@ function FinanceAction({
         loading={busy}
         onConfirm={() => void run()}
       >
-        <div className="max-h-[50dvh] space-y-3 overflow-y-auto pr-1">
+        <div className="max-h-[45dvh] space-y-3 overflow-y-auto pr-1">
           {fields.map((f) => {
             const id = `${idBase}-${f.name}`;
             const err = touched ? missing(f) : undefined;
@@ -201,12 +210,18 @@ function FinanceAction({
               </FormField>
             );
           })}
-          {error && (
-            <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-foreground">
-              {error}
-            </p>
-          )}
         </div>
+        {/* Outside the scroll area, right above the buttons, so it is always visible after a click. */}
+        {touched && missingLabels.length > 0 && (
+          <p role="alert" className="mt-3 rounded-md bg-warning-soft px-3 py-2 text-sm text-foreground">
+            Fill in: {missingLabels.join(", ")}.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="mt-3 rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-soft-foreground">
+            {error}
+          </p>
+        )}
       </ConfirmDialog>
     </>
   );

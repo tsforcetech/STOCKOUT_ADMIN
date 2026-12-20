@@ -27,7 +27,7 @@ import { FormField } from "@/components/forms/form-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, SheetContent } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/misc";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { ErrorState } from "@/components/feedback/states";
 import { useUrlState } from "@/hooks/use-url-state";
 import { isApiError } from "@/lib/api/errors";
@@ -335,11 +335,11 @@ function RefundCheck({
           />
         </FormField>
         <FormField label="Reason" htmlFor="ref-reason">
-          <Textarea
+          <Input
             id="ref-reason"
-            rows={1}
             value={reason}
             maxLength={500}
+            placeholder="Optional"
             onChange={(e) => setReason(e.target.value)}
           />
         </FormField>
@@ -352,6 +352,13 @@ function RefundCheck({
           Evaluate
         </Button>
       </form>
+      {!valid && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {amount.trim()
+            ? "Enter an amount greater than zero, with up to 2 decimals."
+            : "Enter the refund amount to evaluate."}
+        </p>
+      )}
       {error ? (
         <div className="mt-3">
           {message(error) ? (

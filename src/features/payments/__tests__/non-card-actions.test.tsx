@@ -80,6 +80,17 @@ describe("bank transfer and cheque Finance actions", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  it("clicking Record receipt with empty fields names them next to the buttons and sends nothing", async () => {
+    const bodies: unknown[] = [];
+    setup([{ method: "POST", path: `${P}/${OB}/bank-receipts`, respond: (r) => (bodies.push(r.body), { body: detail() }) }]);
+    await userEvent.click(await screen.findByRole("button", { name: "Record bank receipt" }));
+    const dlg = await dialog();
+    await userEvent.click(within(dlg).getByRole("button", { name: "Record receipt" }));
+    expect(await within(dlg).findByText(/^Fill in: .*Bank transaction reference.*Reason\.$/)).toBeInTheDocument();
+    expect(within(dlg).getByLabelText(/Bank transaction reference/)).toHaveFocus();
+    expect(bodies).toHaveLength(0);
+  });
+
   it("cheque steps follow the cheque status; nothing shows when the server says actions are off", async () => {
     setup([], detail({ paymentMethod: "CHEQUE", obligationStatus: "CHEQUE_RECEIVED", chequeStatus: "RECEIVED" }, { cheque: cheque("RECEIVED"), evidence: [], ...ops("MARK_CHEQUE_DEPOSITED", "MARK_CHEQUE_RETURNED") }));
     expect(await screen.findByRole("button", { name: "Record deposit" })).toBeInTheDocument();
