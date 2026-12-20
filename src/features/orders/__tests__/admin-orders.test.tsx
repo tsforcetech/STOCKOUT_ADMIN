@@ -378,6 +378,8 @@ describe("E5 accept / reject for the seller; E2 verify proof", () => {
     ]);
     renderWithApp(routes, `/orders/${ORD}`);
     await userEvent.click(await screen.findByRole("button", { name: "Verify proof" }));
+    expect(calls.some((c) => c.url.pathname.endsWith("/verify"))).toBe(false);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Verify proof" }));
     await waitFor(() => expect(calls.some((c) => c.url.pathname.endsWith("/verify"))).toBe(true));
     expect(calls.find((c) => c.url.pathname.endsWith("/verify"))!.headers.get("If-Match")).toBe("AAAAAAAAB9E=");
   });

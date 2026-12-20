@@ -538,7 +538,7 @@ function PaymentDetail({ id, onClose }: { id: string; onClose: () => void }) {
                   <span className="font-medium">{humanize(a.actionType)}</span>
                   {a.newStatus && (
                     <span>
-                      {a.previousStatus
+                      {a.previousStatus && a.previousStatus !== a.newStatus
                         ? `${humanize(a.previousStatus)} → `
                         : ""}
                       {humanize(a.newStatus)}

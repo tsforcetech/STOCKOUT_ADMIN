@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon, TruckIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
 import { FormField } from "@/components/forms/form-field";
 import { ReasonDialog } from "@/components/forms/reason-dialog";
 import { isApiError } from "@/lib/api/errors";
@@ -159,6 +159,7 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [verifying, setVerifying] = React.useState<string | null>(null);
+  const [confirmVerify, setConfirmVerify] = React.useState<string | null>(null);
   const [rejecting, setRejecting] = React.useState<{ evidenceId: string; reference: string } | null>(null);
   const [rejectBusy, setRejectBusy] = React.useState(false);
   if (!show) return null;
@@ -215,6 +216,19 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
   const items = q.data ?? [];
   return (
     <div className="space-y-2 border-t border-border px-4 py-3 text-sm">
+      <ConfirmDialog
+        open={confirmVerify !== null}
+        onOpenChange={(o) => !o && setConfirmVerify(null)}
+        title="Verify this delivery proof?"
+        description={`You confirm the proof for ${so.subOrderNumber} is genuine. The buyer's acceptance window starts now and can't be undone from here.`}
+        confirmLabel="Verify proof"
+        tone="primary"
+        loading={verifying !== null}
+        onConfirm={() => {
+          const id = confirmVerify;
+          if (id) void verify(id).finally(() => setConfirmVerify(null));
+        }}
+      />
       <p className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
         Delivery proof
         {proofVerified && (
@@ -236,7 +250,7 @@ export function DeliveryProof({ so }: { so: AdminSubOrderDto }) {
                 {e.evidenceType.replace(/_/g, " ").toLowerCase()} · {e.verificationStatus.toLowerCase()} · {fmtUtc(e.recordedAtUtc)}
               </span>
               {canVerify && !["REJECTED", "INVALID", "VOIDED"].includes(e.verificationStatus.toUpperCase()) && (
-                <Button size="sm" variant="secondary" className="h-6 px-2 text-xs" loading={verifying === e.evidenceId} disabled={!!verifying} onClick={() => void verify(e.evidenceId)}>
+                <Button size="sm" variant="secondary" className="h-6 px-2 text-xs" loading={verifying === e.evidenceId} disabled={!!verifying} onClick={() => setConfirmVerify(e.evidenceId)}>
                   Verify proof
                 </Button>
               )}
