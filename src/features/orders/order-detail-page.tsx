@@ -358,12 +358,17 @@ function BankPayment({ reference }: { reference: string }) {
 }
 
 const ACTOR: Record<string, string> = { STRIPE_PROVIDER_OR_SYSTEM: "Stripe / system", SYSTEM: "System" };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** The server sends a raw user id for people: show "User" rather than the id. */
+const actorLabel = (a: string) => ACTOR[a] ?? (UUID.test(a.trim()) ? "User" : a);
+/** System bookkeeping ("Hydrated order state", → Draft) means nothing to an admin reading the order. */
+const isInternal = (ev: AdminTimelineEventDto) => /^hydrated\b/i.test((ev.description ?? "").trim()) || (ev.toStatus ?? "").toUpperCase() === "DRAFT";
 
 function Timeline({ events }: { events: AdminTimelineEventDto[] }) {
   if (!events.length) return <p className="text-sm text-muted-foreground">No events recorded yet.</p>;
   return (
     <ol className="space-y-3 text-sm" aria-label="Order timeline">
-      {events.map((ev) => (
+      {events.filter((ev) => !isInternal(ev)).map((ev) => (
         <li key={ev.eventId} className="border-l-2 border-border pl-3">
           <p className="font-medium text-foreground">
             {humanize(ev.eventType)}
@@ -371,8 +376,8 @@ function Timeline({ events }: { events: AdminTimelineEventDto[] }) {
           </p>
           <p className="text-xs text-muted-foreground">
             {fmtUtc(ev.occurredAtUtc)}
-            {ev.actor ? ` · ${ACTOR[ev.actor] ?? ev.actor}` : ""}
-            {ev.fromStatus && ev.toStatus ? ` · ${humanize(ev.fromStatus)} → ${humanize(ev.toStatus)}` : ""}
+            {ev.actor ? ` · ${actorLabel(ev.actor)}` : ""}
+            {ev.fromStatus && ev.toStatus && ev.fromStatus !== ev.toStatus ? ` · ${humanize(ev.fromStatus)} → ${humanize(ev.toStatus)}` : ""}
           </p>
           {ev.description && <p className="mt-1 text-body">{ev.description}</p>}
         </li>
