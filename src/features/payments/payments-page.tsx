@@ -451,6 +451,11 @@ function SettlementCheck({
             <Badge tone="neutral">{s.payoutEligibilityStatus}</Badge>
           </p>
           <p className="text-body">{s.summary}</p>
+          {s.blockedReason && (
+            <p role="status" className="rounded-md bg-warning-soft px-3 py-2 text-sm text-foreground">
+              Payout blocked: {s.blockedReason}
+            </p>
+          )}
           <DetailList
             columns={3}
             items={[
@@ -462,6 +467,9 @@ function SettlementCheck({
                 label: "Commission deducted",
                 value: formatMoney(s.deductedCommission, s.settlementCurrency),
               },
+              ...(s.payoutDueDateUtc !== undefined
+                ? [{ label: "Payout due", value: s.payoutDueDateUtc ? fmtUtc(s.payoutDueDateUtc) : "Not set yet" }]
+                : []),
               ...(showVat(s.deductedCommissionVat)
                 ? [{ label: "Commission VAT deducted", value: formatMoney(s.deductedCommissionVat, s.settlementCurrency) }]
                 : []),

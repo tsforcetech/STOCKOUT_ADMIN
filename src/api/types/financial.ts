@@ -85,6 +85,9 @@ export interface SellerSettlementEligibilityDto extends FinancialExecutionCapabi
   isTransferExecutionGated: boolean;
   passingChecks: string[];
   failingChecks: string[];
+  /** FE19-20: when the payout falls due (policy-aware), and why it can't be paid yet. Absent on older deployments. */
+  payoutDueDateUtc?: string | null;
+  blockedReason?: string | null;
   summary: string;
   evaluatedAtUtc: string;
 }
