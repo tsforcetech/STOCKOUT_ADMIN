@@ -244,6 +244,9 @@ describe("order labels: payment records that disagree", () => {
     expect(paymentLabel("PENDING_AUTHORIZATION", false, 273, true)).toEqual({ label: "Bank payment received", tone: "success" });
     expect(paymentLabel("PENDING_AUTHORIZATION", false, 0, true).label).toBe("Awaiting bank payment");
     expect(paymentLabel("RECONCILIATION_REQUIRED", false, 0, true).label).toBe("Reconciliation required");
+    // Cancelled order: nothing is due even while the server leaves the payment open; money already received still shows.
+    expect(paymentLabel("PENDING_AUTHORIZATION", false, 0, true, true)).toEqual({ label: "No payment due", tone: "neutral" });
+    expect(paymentLabel("PENDING_AUTHORIZATION", false, 100, true, true).label).toBe("Bank payment received");
     // B2: the server's paymentMethod decides; the reference prefix is not used, and unknown is never "Card".
     expect(isNonCardMethod("BANK_TRANSFER")).toBe(true);
     expect(isNonCardMethod("CHEQUE")).toBe(true);
@@ -271,6 +274,24 @@ describe("bank transfer order: buyer proof is reachable from the order page", ()
     expect(await screen.findByText("Buyer sent payment proof")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review proof & record payment" })).toHaveAttribute("href", "/payments?view=noncard&obligation=ob-1");
     expect(screen.queryByText("Stripe payment")).not.toBeInTheDocument();
+  });
+
+  it("cancelled order with a payment still open: warns not to record a receipt and never offers to record one", async () => {
+    sessionStorage.setItem("stockout.admin.rt", "rt-1");
+    const ob = { obligationId: "ob-1", orderId: ORD, orderNumber: "SO-10000015", buyerOrganizationId: null, paymentMethod: "BANK_TRANSFER", expectedAmount: 805.3, confirmedReceivedAmount: 0, allocatedAmount: 0, outstandingAmount: 805.3, excessAmount: 0, currency: "AED", obligationStatus: "AWAITING_TRANSFER", evidenceStatus: "SUBMITTED", chequeStatus: null, reconciliationStatus: null, paymentReference: "STK-BT-1", reservationDeadlineUtc: "2026-12-22T12:00:00Z", clearedAtUtc: null, createdAtUtc: "2026-12-16T14:08:00Z" };
+    const base = detail();
+    mockFetch([
+      ...sessionRoutes(["catalog:listings:view"]),
+      { method: "GET", path: `${BASE}/${ORD}`, respond: () => ({ body: detail({ status: "CANCELLED", paymentReference: "STK-BT-1", paymentStatus: "PENDING_AUTHORIZATION", subOrders: [{ ...base.order.subOrders[0], status: "CANCELLED" }] }, { paymentIntentId: null, paymentMethod: "BANK_TRANSFER", paymentProvider: "APPROVED_BANK_ARRANGEMENT" }) }) },
+      { method: "GET", path: `${BASE}/${ORD}/timeline`, respond: () => ({ body: timeline }) },
+      { method: "GET", path: "/api/v1/admin/payments", respond: () => ({ body: { items: [ob], totalCount: 1, page: 1, pageSize: 1 } }) },
+    ]);
+    renderWithApp(routes, `/orders/${ORD}`);
+    expect(await screen.findByText("Order cancelled: don't record a receipt")).toBeInTheDocument();
+    expect(screen.getByText("No payment due")).toBeInTheDocument();
+    expect(screen.queryByText("Awaiting bank payment")).not.toBeInTheDocument();
+    expect(screen.queryByText("Buyer sent payment proof")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View payment record" })).toHaveAttribute("href", "/payments?view=noncard&obligation=ob-1");
   });
 });
 

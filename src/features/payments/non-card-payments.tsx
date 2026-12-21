@@ -30,6 +30,8 @@ import { Notice, fmtUtc } from "@/features/listings/shared";
 import { Execution } from "./execution";
 import { ExecutionBlocked, ObligationActions, UnmatchedReceipts, VerifyEvidence, VoidReceipt } from "./non-card-actions";
 import { StockCommitment } from "./stock-commitment";
+import { adminOrderKeys, adminOrdersService } from "@/services/admin-orders.service";
+import { effectiveOrderStatus } from "@/features/orders/order-labels";
 
 /**
  * Bank transfer and cheque payments (PAYMENT-METHODS-01). Finance records here what it confirmed outside StockOut:
@@ -358,6 +360,15 @@ function PaymentDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const d = q.data;
   const s = d?.summary;
   const cur = s?.currency ?? "AED";
+  // The server can leave a payment open after its order is cancelled: read the order so Finance is warned before recording money.
+  const order = useQuery({
+    queryKey: adminOrderKeys.detail(s?.orderId ?? ""),
+    queryFn: ({ signal }) => adminOrdersService.detail(s!.orderId, signal),
+    enabled: !!s?.orderId,
+    retry: false,
+  });
+  const o = order.data?.order ?? null;
+  const cancelledOpen = !!o && effectiveOrderStatus(o) === "CANCELLED" && !!s && !s.clearedAtUtc && s.obligationStatus !== "CLEARED" && !(s.confirmedReceivedAmount > 0);
   return (
     <Dialog open={!!id} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
@@ -395,6 +406,12 @@ function PaymentDetail({ id, onClose }: { id: string; onClose: () => void }) {
               </span>
             </div>
             <ExecutionBlocked d={d} />
+            {cancelledOpen && (
+              <Notice tone="danger" title="Order cancelled: don't record a receipt">
+                {s.orderNumber} is cancelled, but this payment is still {humanize(s.obligationStatus).toLowerCase()} on the server. Nothing is due from the buyer. Don&apos;t record a bank
+                receipt. If the buyer pays anyway, it needs a refund.
+              </Notice>
+            )}
             <ObligationActions d={d} />
             <DetailList
               columns={3}

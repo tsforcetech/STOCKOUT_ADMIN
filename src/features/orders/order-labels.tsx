@@ -37,7 +37,7 @@ export function SubStatusBadge({ value, label }: { value: string; label?: string
  * Payment badge (BE-25 §1, §5). An authorised hold is never shown as money received: "Captured" only when the server says
  * isPaymentCaptured (or CAPTURED with a captured amount).
  */
-export function paymentLabel(status: string | null | undefined, captured: boolean, capturedAmount = 0, nonCard = false): { label: string; tone: BadgeTone } {
+export function paymentLabel(status: string | null | undefined, captured: boolean, capturedAmount = 0, nonCard = false, orderCancelled = false): { label: string; tone: BadgeTone } {
   const s = (status ?? "").toUpperCase();
   if (s === "REFUNDED") return { label: "Refunded", tone: "neutral" };
   if (s === "REFUND_PENDING") return { label: "Refund pending", tone: "warning" };
@@ -45,6 +45,8 @@ export function paymentLabel(status: string | null | undefined, captured: boolea
   // status fields say (the server leaves them at PENDING_AUTHORIZATION after a receipt is allocated).
   if (nonCard && s !== "RECONCILIATION_REQUIRED") {
     if (captured || capturedAmount > 0) return { label: "Bank payment received", tone: "success" };
+    // A cancelled order is not payable, even while the server still shows its payment as open.
+    if (orderCancelled) return { label: "No payment due", tone: "neutral" };
     return { label: "Awaiting bank payment", tone: "warning" };
   }
   if (captured || (s === "CAPTURED" && capturedAmount > 0)) return { label: "Captured", tone: "success" };
@@ -72,8 +74,20 @@ export function paymentMethodLabel(method: string | null | undefined): string {
   return m ? (METHOD_LABEL[m] ?? humanize(m)) : "Method not recorded";
 }
 
-export function PaymentBadge({ status, captured, capturedAmount, nonCard }: { status: string | null | undefined; captured: boolean; capturedAmount?: number; nonCard?: boolean }) {
-  const p = paymentLabel(status, captured, capturedAmount, nonCard);
+export function PaymentBadge({
+  status,
+  captured,
+  capturedAmount,
+  nonCard,
+  orderCancelled,
+}: {
+  status: string | null | undefined;
+  captured: boolean;
+  capturedAmount?: number;
+  nonCard?: boolean;
+  orderCancelled?: boolean;
+}) {
+  const p = paymentLabel(status, captured, capturedAmount, nonCard, orderCancelled);
   return (
     <Badge tone={p.tone} dot>
       {p.label}

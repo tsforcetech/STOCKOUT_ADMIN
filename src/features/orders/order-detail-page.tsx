@@ -325,17 +325,26 @@ function PartialLines({ items, drafts, errors, onChange }: { items: AdminSubOrde
  * Bank transfer / cheque orders: the obligation lives in the Payments page (Finance reviews buyer proof and records the
  * receipt there). Found by the order's payment reference; shown only when one exists.
  */
-function BankPayment({ reference }: { reference: string }) {
+function BankPayment({ reference, orderCancelled = false }: { reference: string; orderCancelled?: boolean }) {
   const query = { page: 1, pageSize: 1, paymentReference: reference };
   const q = useQuery({ queryKey: nonCardPaymentKeys.list(query), queryFn: ({ signal }) => nonCardPaymentsService.list(query, signal), retry: false });
   const ob = q.data?.items?.[0];
   if (!ob) return null;
   const proof = ob.obligationStatus === "EVIDENCE_SUBMITTED" || ob.evidenceStatus === "SUBMITTED";
   const method = ob.paymentMethod === "CHEQUE" ? "Cheque" : "Bank transfer";
+  const cleared = !!ob.clearedAtUtc || ob.obligationStatus === "CLEARED";
+  // Cancelled order whose payment the server still shows as open: say so, and never invite recording a receipt.
+  const openOnCancelled = orderCancelled && !cleared && !(ob.confirmedReceivedAmount > 0);
   return (
     <SectionCard>
       <PanelTitle title={`${method} payment`} />
-      {proof && (
+      {openOnCancelled && (
+        <Notice tone="danger" className="mb-3" title="Order cancelled: don't record a receipt">
+          This order is cancelled, but the server still shows its payment as {humanize(ob.obligationStatus).toLowerCase()}. Nothing is due from the buyer. Don&apos;t record a bank
+          receipt for it. If the buyer pays anyway, it needs a refund.
+        </Notice>
+      )}
+      {proof && !openOnCancelled && (
         <Notice tone="warning" className="mb-3" title="Buyer sent payment proof">
           Check the bank statement, then review the proof and record the receipt.
         </Notice>
@@ -350,8 +359,8 @@ function BankPayment({ reference }: { reference: string }) {
           { label: "Pay by", value: fmtUtc(ob.reservationDeadlineUtc) },
         ]}
       />
-      <Button asChild variant={proof ? "action" : "secondary"} className="mt-3 w-full">
-        <Link to={`/payments?view=noncard&obligation=${ob.obligationId}`}>{proof ? "Review proof & record payment" : "Open payment"}</Link>
+      <Button asChild variant={proof && !openOnCancelled ? "action" : "secondary"} className="mt-3 w-full">
+        <Link to={`/payments?view=noncard&obligation=${ob.obligationId}`}>{openOnCancelled ? "View payment record" : proof ? "Review proof & record payment" : "Open payment"}</Link>
       </Button>
     </SectionCard>
   );
@@ -496,7 +505,7 @@ export default function OrderDetailPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <OrderStatusBadge value={stage} />
-            <PaymentBadge status={p?.requiresReconciliation ? "RECONCILIATION_REQUIRED" : o.paymentStatus} captured={captured} capturedAmount={p?.capturedAmount} nonCard={nonCard} />
+            <PaymentBadge status={p?.requiresReconciliation ? "RECONCILIATION_REQUIRED" : o.paymentStatus} captured={captured} capturedAmount={p?.capturedAmount} nonCard={nonCard} orderCancelled={stage === "CANCELLED"} />
             <RefreshButton onClick={() => (void q.refetch(), void tl.refetch())} spinning={q.isFetching} />
           </div>
         }
@@ -535,7 +544,7 @@ export default function OrderDetailPage() {
           </SectionCard>
         </div>
         <div className="space-y-4 lg:sticky lg:top-4">
-          {nonCard && <BankPayment reference={(o.paymentReference || p?.paymentIntentId)!} />}
+          {nonCard && <BankPayment reference={(o.paymentReference || p?.paymentIntentId)!} orderCancelled={stage === "CANCELLED"} />}
           {!nonCard && (
           <SectionCard>
             <PanelTitle title="Payment" />

@@ -43,6 +43,18 @@ const dialog = () => screen.findByRole("alertdialog");
 const pick = (dlg: HTMLElement, index: number, value: string) => fireEvent.change(dlg.querySelectorAll("select")[index], { target: { value } });
 
 describe("bank transfer and cheque Finance actions", () => {
+  it("warns not to record a receipt when the payment's order is cancelled but the payment is still open", async () => {
+    setup([{ method: "GET", path: `/api/v1/admin/orders/${ORDER}`, respond: () => ({ body: { order: { orderId: ORDER, status: "CANCELLED", subOrders: [{ status: "CANCELLED" }] } } }) }], detail({ obligationStatus: "AWAITING_TRANSFER" }));
+    expect(await screen.findByText("Order cancelled: don't record a receipt")).toBeInTheDocument();
+    expect(screen.getByText(/ORD-3001 is cancelled, but this payment is still awaiting transfer/)).toBeInTheDocument();
+  });
+
+  it("no cancelled-order warning for an order that is still going ahead", async () => {
+    setup([{ method: "GET", path: `/api/v1/admin/orders/${ORDER}`, respond: () => ({ body: { order: { orderId: ORDER, status: "CONFIRMED", subOrders: [{ status: "CONFIRMED" }] } } }) }]);
+    expect(await screen.findByRole("button", { name: /Record bank receipt/ })).toBeInTheDocument();
+    expect(screen.queryByText("Order cancelled: don't record a receipt")).not.toBeInTheDocument();
+  });
+
   it("evidence review sends the decision and reason", async () => {
     let body: unknown = null;
     setup([{ method: "POST", path: `${P}/${OB}/evidence/e1/verify`, respond: (r) => ((body = r.body), { body: { ...evidence, verificationStatus: "REJECTED" } }) }]);
