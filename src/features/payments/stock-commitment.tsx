@@ -33,6 +33,13 @@ const JOB_TONE: Record<string, BadgeTone> = {
   FAILED: "danger",
   FAILED_RECONCILIATION: "danger",
 };
+const RELEASE_TONE: Record<string, BadgeTone> = { COMPLETED: "success", PENDING: "info", FAILED: "danger", MANUAL_REVIEW_REQUIRED: "warning" };
+const RELEASE_TEXT: Record<string, string> = {
+  COMPLETED: "The server reports the held stock was released. Check the holds below; this doesn't mean every seller part was cancelled.",
+  PENDING: "Stock release is pending. Reload in a few minutes.",
+  FAILED: "Stock release failed and isn't complete. The server retries it; ask the backend team if it stays failed.",
+  MANUAL_REVIEW_REQUIRED: "Stock release needs Finance or operations review.",
+};
 const LINK_PROBLEM = new Set(["HELD", "COMMIT_FAILED"]);
 const JOB_PROBLEM = new Set(["FAILED", "FAILED_RECONCILIATION"]);
 const NON_CARD = new Set(["BANK_TRANSFER", "CHEQUE"]);
@@ -72,13 +79,17 @@ export const stockRepairMessage = (e: unknown) => (isApiError(e) && e.code && ST
 export function stockRepairState(d: AdminPaymentDetailDto) {
   const links = d.reservationLinks ?? [];
   const jobs = (d.sideEffects ?? []).filter((j) => j.effectType === "COMMIT_INVENTORY");
+  const releaseJobs = (d.sideEffects ?? []).filter((j) => j.effectType === "RELEASE_INVENTORY");
+  const release = d.inventoryReleaseStatus && d.inventoryReleaseStatus !== "NOT_APPLICABLE" ? d.inventoryReleaseStatus : null;
   const eligible = d.summary.obligationStatus === "CLEARED" && NON_CARD.has(d.summary.paymentMethod);
   const problem = links.some((l) => LINK_PROBLEM.has(l.status)) || jobs.some((j) => JOB_PROBLEM.has(j.status));
   const running = jobs.some((j) => j.status === "PROCESSING" || j.status === "PENDING");
   return {
     links,
     jobs,
-    known: d.reservationLinks != null || d.sideEffects != null,
+    releaseJobs,
+    release,
+    known: d.reservationLinks != null || d.sideEffects != null || release != null,
     retry: eligible && problem,
     // No holds at all on a cleared payment means the link itself is missing (older Rev02 orders).
     relink: eligible && d.reservationLinks != null && links.length === 0,
@@ -186,7 +197,17 @@ export function StockCommitment({ d }: { d: AdminPaymentDetailDto }) {
   const showRelink = st.relink || (linkageProblem && d.summary.obligationStatus === "CLEARED");
   return (
     <div data-testid="stock-commitment">
-      <h3 className="mb-1 font-heading text-base font-bold">Stock lock</h3>
+      <h3 className="mb-1 font-heading text-base font-bold">{st.release ? "Stock" : "Stock lock"}</h3>
+      {st.release && (
+        <div data-testid="stock-release" className="mb-2 rounded-md border border-border px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">Stock release after cancellation</span>
+            <Badge tone={RELEASE_TONE[st.release] ?? "neutral"}>{humanize(st.release)}</Badge>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">{RELEASE_TEXT[st.release] ?? "Status from the server."}</p>
+          {d.inventoryReleaseFailureReason && <p className="mt-1 text-xs text-danger-soft-foreground">{d.inventoryReleaseFailureReason}</p>}
+        </div>
+      )}
       {st.retry || showRelink ? (
         <p className="mb-2 rounded-md bg-warning-soft px-3 py-2 text-warning-soft-foreground">
           The payment is cleared but the stock for this order isn&apos;t fully locked, so the seller and delivery steps are blocked.
@@ -215,6 +236,17 @@ export function StockCommitment({ d }: { d: AdminPaymentDetailDto }) {
       {st.jobs.map((j) => (
         <div key={j.sideEffectId} className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <span className="font-medium">Stock lock job</span>
+          <Badge tone={JOB_TONE[j.status] ?? "neutral"}>{humanize(j.status)}</Badge>
+          <span className="text-muted-foreground">
+            {j.attemptCount} attempt{j.attemptCount === 1 ? "" : "s"}
+            {j.nextRetryAtUtc ? ` · next try ${fmtUtc(j.nextRetryAtUtc)}` : ""}
+          </span>
+          {j.lastError && <span className="w-full text-danger-soft-foreground">{j.lastError}</span>}
+        </div>
+      ))}
+      {st.releaseJobs.map((j) => (
+        <div key={j.sideEffectId} className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium">Stock release job</span>
           <Badge tone={JOB_TONE[j.status] ?? "neutral"}>{humanize(j.status)}</Badge>
           <span className="text-muted-foreground">
             {j.attemptCount} attempt{j.attemptCount === 1 ? "" : "s"}

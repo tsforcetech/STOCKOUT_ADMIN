@@ -178,6 +178,9 @@ export interface AdminPaymentDetailDto {
   reservationLinks?: PaymentReservationLinkDto[] | null;
   /** FE19-11: background jobs run after clearance (e.g. COMMIT_INVENTORY). */
   sideEffects?: PaymentSideEffectDto[] | null;
+  /** Cancellation hotfix (22 Dec): NOT_APPLICABLE | PENDING | FAILED | MANUAL_REVIEW_REQUIRED | COMPLETED. */
+  inventoryReleaseStatus?: string | null;
+  inventoryReleaseFailureReason?: string | null;
 }
 
 /** FE19-11 (PaymentMethodContracts.cs PaymentReservationLinkDto). */

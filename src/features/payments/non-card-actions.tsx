@@ -34,6 +34,8 @@ export const FINANCE_ACTION_MESSAGES: Record<string, string> = {
   INVALID_PAYMENT_METHOD_FOR_BANK_RECEIPT: "Bank receipts only apply to bank transfer payments.",
   OBLIGATION_TERMINAL_STATE: "This payment is already closed, so it can't be changed.",
   OBLIGATION_NOT_ELIGIBLE_FOR_ALLOCATION: "This payment can't take a receipt in its current status.",
+  ORDER_CANCELLED_RECEIPT_BLOCKED: "This order is cancelled, so a receipt can't be recorded on it. Record unexpected money as an unmatched receipt and send it to Finance review.",
+  ORDER_CANCELLED_ALLOCATION_BLOCKED: "This order is cancelled, so the receipt can't be allocated to it. The receipt stays unmatched for Finance review.",
   OBLIGATION_NOT_ELIGIBLE_FOR_CHEQUE_RECEIPT: "A cheque can't be recorded for this payment in its current status.",
   NOT_A_CHEQUE_OBLIGATION: "This step only applies to cheque payments.",
   CHEQUE_NOT_RECEIVED: "Record the cheque as received before depositing it.",
@@ -62,7 +64,7 @@ export const FINANCE_ACTION_MESSAGES: Record<string, string> = {
   EVIDENCE_NOT_FOUND: "This evidence no longer exists.",
 };
 export const financeActionMessage = (e: unknown) => (isApiError(e) && e.code && FINANCE_ACTION_MESSAGES[e.code]) || getErrorMessage(e);
-const RELOAD_CODES = new Set(["CONCURRENCY_CONFLICT", "OBLIGATION_CONCURRENCY_CONFLICT", "OBLIGATION_TERMINAL_STATE", "UNMATCHED_RECEIPT_NOT_FOUND", "RECEIPT_ALREADY_ALLOCATED"]);
+const RELOAD_CODES = new Set(["CONCURRENCY_CONFLICT", "OBLIGATION_CONCURRENCY_CONFLICT", "OBLIGATION_TERMINAL_STATE", "ORDER_CANCELLED_RECEIPT_BLOCKED", "ORDER_CANCELLED_ALLOCATION_BLOCKED", "UNMATCHED_RECEIPT_NOT_FOUND", "RECEIPT_ALREADY_ALLOCATED"]);
 
 const RECORDS_ONLY = "This records what Finance confirmed. It doesn't move money.";
 

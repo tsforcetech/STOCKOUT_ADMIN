@@ -103,4 +103,22 @@ describe("stock lock panel (FE19-11)", () => {
     expect(within(panel).getByText("Held")).toBeInTheDocument();
     expect(within(panel).queryByTestId("stock-retry")).toBeNull();
   });
+
+  it("shows the stock release status and failure reason after a cancellation, with no repair buttons", async () => {
+    const rel = { ...job("FAILED"), sideEffectId: "se2", effectType: "RELEASE_INVENTORY" };
+    setup(detail({ inventoryReleaseStatus: "FAILED", inventoryReleaseFailureReason: "Catalog release timed out", reservationLinks: [link("RELEASE_FAILED")], sideEffects: [rel] }));
+    const box = await screen.findByTestId("stock-release");
+    expect(within(box).getByText("Failed")).toBeInTheDocument();
+    expect(within(box).getByText("Catalog release timed out")).toBeInTheDocument();
+    expect(within(box).getByText(/isn't complete/)).toBeInTheDocument();
+    const panel = screen.getByTestId("stock-commitment");
+    expect(within(panel).getByText("Stock release job")).toBeInTheDocument();
+    expect(within(panel).queryByTestId("stock-retry")).toBeNull();
+  });
+
+  it("hides the release box when the server says it doesn't apply", async () => {
+    setup(detail({ inventoryReleaseStatus: "NOT_APPLICABLE", reservationLinks: [link("COMMITTED")] }));
+    await screen.findByTestId("stock-commitment");
+    expect(screen.queryByTestId("stock-release")).toBeNull();
+  });
 });
