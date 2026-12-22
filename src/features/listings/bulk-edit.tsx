@@ -546,10 +546,18 @@ const CATEGORY_FIXES: Record<string, { text: string; tab: string }> = {
   UNIT_NOT_ALLOWED: { text: "The category has no units set up (or not this listing's unit). Add the unit to the category, then preview again.", tab: "units" },
   UNIT_REQUIRED_FOR_QUANTITY: { text: "The listing has a quantity but no unit. Set its unit with the pencil icon.", tab: "" },
   BRAND_NOT_ALLOWED: { text: "The brand isn't allowed in this category. Add it to the category's brands, or pick another brand.", tab: "brands" },
+  CONDITION_NOT_ALLOWED: { text: "The category doesn't allow this listing's condition. Add the condition to the category, or pick another condition.", tab: "conditions" },
+  ATTRIBUTE_REQUIRED: { text: "The category has a required detail this listing hasn't filled in. Fill it in with the pencil icon, or make it optional in the category.", tab: "attributes" },
+  // Listings published before a city was required (backend change 19 Dec) have an emirate but no city.
+  MARKETPLACE_LISTING_LOCATION_INVALID: { text: "Published without a city: this listing has an emirate but no city. Open it with the pencil icon, add the city, then preview again.", tab: "" },
+  LOCATION_CITY_REQUIRED: { text: "Published without a city: this listing has an emirate but no city. Open it with the pencil icon, add the city, then preview again.", tab: "" },
 };
 
 export function BlockedReason({ item, categoryId }: { item: AdminBulkUpdateResponse["items"][number]; categoryId: string | null }) {
-  const fixes = item.validationErrors.map((v) => ({ v, fix: v.code ? CATEGORY_FIXES[v.code] : undefined }));
+  // One line per problem: a category with two missing attributes reports ATTRIBUTE_REQUIRED twice.
+  const fixes = item.validationErrors
+    .map((v) => ({ v, fix: v.code ? CATEGORY_FIXES[v.code] : undefined }))
+    .filter((x, n, all) => all.findIndex((y) => (y.fix ? y.fix.text : y.v.message || y.v.code) === (x.fix ? x.fix.text : x.v.message || x.v.code)) === n);
   return (
     <>
       {fixes.length === 0 ? ((item.blockedReason && LISTING_EDIT_MESSAGES[item.blockedReason]) || item.blockedReason || "Can't be changed") : null}

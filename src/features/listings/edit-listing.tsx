@@ -701,7 +701,7 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
                   <FormField label="Emirate / state" htmlFor="le-emirate" error={(locMissing && !f.emirate.trim() ? "Required: fill in country, emirate and city together, or clear all three." : undefined)}>
                     <Input id="le-emirate" value={f.emirate} maxLength={100} onChange={txt("emirate")} />
                   </FormField>
-                  <FormField label="City" htmlFor="le-city" error={(locMissing && !f.city.trim() ? "Required: fill in country, emirate and city together, or clear all three." : undefined) ?? serverFields.location}>
+                  <FormField label="City" htmlFor="le-city" error={(locMissing && !f.city.trim() ? (f.emirate.trim() ? "Add the city. This listing was published with an emirate but no city, and the server now needs all three." : "Required: fill in country, emirate and city together, or clear all three.") : undefined) ?? serverFields.location}>
                     <Input id="le-city" value={f.city} maxLength={100} onChange={txt("city")} />
                   </FormField>
                   <FormField label="Expires on" htmlFor="le-expires">

@@ -51,7 +51,7 @@ describe("E9 admin listing edit", () => {
     await userEvent.click(screen.getByRole("button", { name: "Edit listing" }));
     const dlg = await screen.findByRole("dialog");
     await userEvent.type(await within(dlg).findByLabelText(/^Title/), " x");
-    expect(within(dlg).getByText(/fill in country, emirate and city together/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/published with an emirate but no city/)).toBeInTheDocument();
     expect(within(dlg).getByRole("button", { name: "Save changes" })).toBeDisabled();
     await userEvent.type(within(dlg).getByLabelText("City"), "Jebel Ali");
     expect(within(dlg).queryByText(/fill in country, emirate and city together/)).not.toBeInTheDocument();
