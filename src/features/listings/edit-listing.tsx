@@ -182,7 +182,7 @@ export function buildChanges(d: AdminListingDetailResponse, f: Form, schemaIds: 
   if (f.delivery !== o.delivery) c.deliveryEligible = f.delivery;
   if (f.collectionNotes.trim() !== o.collectionNotes.trim()) c.collectionInstructions = f.collectionNotes.trim() || null;
   if (f.country !== o.country || f.emirate !== o.emirate || f.city !== o.city)
-    c.location = f.country || f.emirate || f.city ? { countryCode: f.country.trim(), stateOrEmirate: f.emirate.trim(), city: f.city.trim() } : null;
+    c.location = f.country || f.emirate || f.city ? { countryCode: (f.country.trim() || "AE").toUpperCase(), stateOrEmirate: f.emirate.trim(), city: f.city.trim() } : null;
   if (f.expires !== o.expires) c.expiresAtUtc = f.expires ? `${f.expires}T23:59:59Z` : null;
   if (f.status) c.status = f.status;
 
@@ -406,11 +406,10 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
   const dimsInvalid = !!f && ![f.weight, f.length, f.width, f.height].every(pos);
   const notesInvalid = !!f && f.collectionNotes.length > 500;
   const noMode = !!f && !f.selfCollection && !f.delivery;
-  // The server needs country, emirate and city together (or none). Legacy drafts can have one missing.
-  const locMissing = !!f && [f.country, f.emirate, f.city].some((x) => x.trim()) && [f.country, f.emirate, f.city].some((x) => !x.trim());
+  // Location is optional (owner, 23 Dec): emirate and city can each be empty; whatever is entered is kept.
   const kf = f ? keyFeatureErrors(f.keyFeatures) : { rows: {} as Record<number, string> };
   const kfInvalid = !!kf.list || Object.keys(kf.rows).length > 0;
-  const invalid = kfInvalid || priceInvalid || stockInvalid || compareInvalid || moqInvalid || dimsInvalid || notesInvalid || noMode || locMissing || attrErrors.length > 0;
+  const invalid = kfInvalid || priceInvalid || stockInvalid || compareInvalid || moqInvalid || dimsInvalid || notesInvalid || noMode || attrErrors.length > 0;
   const allowedBrandIds = new Set((catBrands.data ?? []).map((b) => b.brandId));
   const brandOptions = (brands.data ?? []).filter((b) => b.isActive && (allowedBrandIds.size === 0 || allowedBrandIds.has(b.brandId)));
   const brandNotAllowed = !!f?.brandId && allowedBrandIds.size > 0 && !allowedBrandIds.has(f.brandId);
@@ -695,13 +694,13 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
 
               <Section title="Location and expiry">
                 <div className="grid gap-3 sm:grid-cols-4">
-                  <FormField label="Country code" htmlFor="le-country" error={(locMissing && !f.country.trim() ? "Required: fill in country, emirate and city together, or clear all three." : undefined)} hint="e.g. AE">
+                  <FormField label="Country code" htmlFor="le-country" hint="Optional, e.g. AE">
                     <Input id="le-country" value={f.country} maxLength={2} onChange={(e) => set({ country: e.target.value.toUpperCase() })} />
                   </FormField>
-                  <FormField label="Emirate / state" htmlFor="le-emirate" error={(locMissing && !f.emirate.trim() ? "Required: fill in country, emirate and city together, or clear all three." : undefined)}>
+                  <FormField label="Emirate / state" htmlFor="le-emirate" hint="Optional">
                     <Input id="le-emirate" value={f.emirate} maxLength={100} onChange={txt("emirate")} />
                   </FormField>
-                  <FormField label="City" htmlFor="le-city" error={(locMissing && !f.city.trim() ? (f.emirate.trim() ? "Add the city. This listing was published with an emirate but no city, and the server now needs all three." : "Required: fill in country, emirate and city together, or clear all three.") : undefined) ?? serverFields.location}>
+                  <FormField label="City" htmlFor="le-city" hint="Optional" error={serverFields.location}>
                     <Input id="le-city" value={f.city} maxLength={100} onChange={txt("city")} />
                   </FormField>
                   <FormField label="Expires on" htmlFor="le-expires">
