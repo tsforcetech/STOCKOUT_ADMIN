@@ -1,4 +1,5 @@
 import * as React from "react";
+import { SupportLine } from "@/components/common/support-line";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, IdentificationCardIcon, ProhibitIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { toast } from "sonner";
@@ -311,6 +312,7 @@ function BuyerReviewDialog({ buyerId, onClose }: { buyerId: string | null; onClo
                 </section>
               </div>
             )}
+            <SupportLine className="mt-4" />
           </DialogContent>
         )}
       </Dialog>

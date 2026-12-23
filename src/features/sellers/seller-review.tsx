@@ -1,4 +1,5 @@
 import * as React from "react";
+import { SupportLine } from "@/components/common/support-line";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowCounterClockwiseIcon, CheckCircleIcon, CheckIcon, FileTextIcon, ProhibitIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { ReinstateDialog } from "./reinstate-dialog";
@@ -103,6 +104,7 @@ export function useSellerReview() {
             }
           >
             <SellerReviewBody seller={viewing} canDecide={can(P.SELLERS_VERIFY) || can(P.SELLERS_REJECT)} />
+            <SupportLine className="mt-4" />
           </DialogContent>
         )}
       </Dialog>
