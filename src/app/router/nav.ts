@@ -115,7 +115,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Content & Banners", to: "/content", icon: FlagBannerIcon, unavailable: true },
       { label: "Notification templates", to: "/notifications", icon: BellIcon, permission: P.NOTIFICATION_TEMPLATES_VIEW },
-      { label: "Reports", to: "/reports", icon: FileIcon, unavailable: true },
+      { label: "Reports", to: "/reports", icon: FileIcon },
     ],
   },
   {
