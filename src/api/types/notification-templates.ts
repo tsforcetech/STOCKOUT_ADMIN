@@ -429,6 +429,13 @@ export interface EmailDeliveryHistoryItemResponse {
   sentAtUtc: IsoDateTime | null;
   createdAtUtc: IsoDateTime;
   updatedAtUtc: IsoDateTime;
+  /** a971246a (23 Dec). Optional: older deployments/rows don't send them. */
+  maskedRecipient?: string | null;
+  /** True for SENT: the mail server accepted it; inbox delivery isn't confirmed. */
+  isSmtpAcceptedOnly?: boolean | null;
+  lastAttemptAtUtc?: IsoDateTime | null;
+  nextEligibleRetryAtUtc?: IsoDateTime | null;
+  correlationId?: string | null;
 }
 
 /** C# EmailDeliveryHistoryListResponse. */

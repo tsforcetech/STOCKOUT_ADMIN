@@ -368,15 +368,21 @@ export function TemplateDeliveries({ code, channel }: { code: string; channel: s
               {d.items.map((x) => (
                 <tr key={x.deliveryId} className="border-t border-border align-top">
                   <td className="px-3 py-2">
-                    <span className="block break-all">{x.recipientEmail}</span>
+                    {/* Masked where the server provides it; older deployments only send the full address. */}
+                    <span className="block break-all">{x.maskedRecipient || x.recipientEmail}</span>
                     <span className="block font-mono text-[11px] text-muted-foreground" title="Source event">
                       {x.sourceEventId.slice(0, 8)}
                     </span>
                   </td>
                   <td className="px-3 py-2">
-                    <Badge tone={DELIVERY_TONE[x.deliveryStatus] ?? "neutral"}>{humanize(x.deliveryStatus)}</Badge>
+                    <Badge tone={DELIVERY_TONE[x.deliveryStatus] ?? "neutral"}>{x.isSmtpAcceptedOnly ? "Accepted by mail server" : humanize(x.deliveryStatus)}</Badge>
+                    {x.isSmtpAcceptedOnly && <span className="mt-1 block text-[11px] text-muted-foreground">Inbox delivery not confirmed</span>}
                     {x.lastErrorCode && <span className="mt-1 block font-mono text-[11px] text-danger-soft-foreground">{x.lastErrorCode}</span>}
-                    {x.nextAttemptAtUtc && <span className="mt-1 block text-[11px] text-muted-foreground">Next try {formatUtcDateTime(x.nextAttemptAtUtc)}</span>}
+                    {(x.nextEligibleRetryAtUtc ?? x.nextAttemptAtUtc) && (
+                      <span className="mt-1 block text-[11px] text-muted-foreground">Next try {formatUtcDateTime(x.nextEligibleRetryAtUtc ?? x.nextAttemptAtUtc)}</span>
+                    )}
+                    {x.lastAttemptAtUtc && <span className="mt-1 block text-[11px] text-muted-foreground">Last try {formatUtcDateTime(x.lastAttemptAtUtc)}</span>}
+                    {x.correlationId && <span className="mt-1 block font-mono text-[11px] text-muted-foreground" title="Correlation ID">Ref {x.correlationId}</span>}
                   </td>
                   <td className="px-3 py-2">v{x.templateVersion}</td>
                   <td className="px-3 py-2">

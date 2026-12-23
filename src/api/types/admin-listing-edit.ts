@@ -57,10 +57,11 @@ export interface AdminListingMediaItemDto {
   documentType: string | null;
 }
 
+/** CL079 (23 Dec): every part optional. Omitted/null on PATCH keeps the saved location; all three "" clears it. */
 export interface AdminListingLocation {
-  countryCode: string;
-  stateOrEmirate: string;
-  city: string;
+  countryCode?: string | null;
+  stateOrEmirate?: string | null;
+  city?: string | null;
 }
 
 /** AdminListingMediaEditDto. New images are LISTING_IMAGE files the admin uploaded. */

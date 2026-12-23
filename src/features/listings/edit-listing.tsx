@@ -9,7 +9,7 @@ import { FormField } from "@/components/forms/form-field";
 import { isApiError } from "@/lib/api/errors";
 import { formatMoney, formatNumber, humanize } from "@/lib/utils/format";
 import { newId } from "@/lib/utils/id";
-import type { AdminEditListingRequest, AdminEditListingResponse, AdminListingDetailResponse, AdminListingMediaEdit, AdminListingTargetStatus } from "@/api/types/admin-listing-edit";
+import type { AdminEditListingRequest, AdminEditListingResponse, AdminListingDetailResponse, AdminListingLocation, AdminListingMediaEdit, AdminListingTargetStatus } from "@/api/types/admin-listing-edit";
 import { adminListingKeys, adminListingsService, catalogSchemaService } from "@/services/admin-listings.service";
 import { moderationService } from "@/services/moderation.service";
 import { filesService } from "@/services/files.service";
@@ -182,7 +182,7 @@ export function buildChanges(d: AdminListingDetailResponse, f: Form, schemaIds: 
   if (f.delivery !== o.delivery) c.deliveryEligible = f.delivery;
   if (f.collectionNotes.trim() !== o.collectionNotes.trim()) c.collectionInstructions = f.collectionNotes.trim() || null;
   if (f.country !== o.country || f.emirate !== o.emirate || f.city !== o.city)
-    c.location = f.country || f.emirate || f.city ? { countryCode: (f.country.trim() || "AE").toUpperCase(), stateOrEmirate: f.emirate.trim(), city: f.city.trim() } : null;
+    c.location = locationChange(f.country, f.emirate, f.city);
   if (f.expires !== o.expires) c.expiresAtUtc = f.expires ? `${f.expires}T23:59:59Z` : null;
   if (f.status) c.status = f.status;
 
@@ -751,4 +751,16 @@ export function EditListingDialog({ listingId, open, onOpenChange }: { listingId
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * CL079: only the filled parts are sent (the server defaults the country to AE; none is made up here). Every field
+ * emptied: the explicit clear object, because null/omitted keeps the saved location.
+ */
+export function locationChange(country: string, emirate: string, city: string): AdminListingLocation {
+  const cc = country.trim().toUpperCase();
+  const st = emirate.trim();
+  const ci = city.trim();
+  if (!cc && !st && !ci) return { countryCode: "", stateOrEmirate: "", city: "" };
+  return { ...(cc && { countryCode: cc }), ...(st && { stateOrEmirate: st }), ...(ci && { city: ci }) };
 }

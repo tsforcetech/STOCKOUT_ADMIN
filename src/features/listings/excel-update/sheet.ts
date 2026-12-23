@@ -326,7 +326,7 @@ function onlyEdited(d: AdminListingDetailResponse, row: SheetRow, lookups: Looku
     const v = row.values[c.key];
     if (v !== undefined && !sameCell(now[i], v)) values[c.key] = v;
   });
-  // Emirate and city are checked as a pair: when one is edited, the other comes along.
+  // Emirate and city travel together so the other part isn't lost when one is edited (each is optional).
   if (values.emirate !== undefined || values.city !== undefined) {
     if (row.values.emirate !== undefined) values.emirate = row.values.emirate;
     if (row.values.city !== undefined) values.city = row.values.city;
@@ -427,8 +427,6 @@ export function planRow(d: AdminListingDetailResponse, sheetRow: SheetRow, looku
 
   if (has("emirate")) f.emirate = v.emirate!;
   if (has("city")) f.city = v.city!;
-  if ((has("emirate") || has("city")) && (f.emirate || f.city) && !(f.emirate && f.city)) errors.push("Fill in both emirate and city, or clear both.");
-  if ((has("emirate") || has("city")) && f.emirate && f.city && !f.country) f.country = "AE";
   const o = initial(d);
   // Clearing both removes the location; a listing that had none (or only a country) stays as it was.
   if ((has("emirate") || has("city")) && !f.emirate && !f.city && (o.emirate || o.city)) f.country = "";
@@ -489,7 +487,7 @@ export function describeChanges(d: AdminListingDetailResponse, c: RowChanges, lo
     selfCollectionEligible: o.selfCollection,
     deliveryEligible: o.delivery,
     collectionInstructions: o.collectionNotes,
-    location: o.emirate || o.city ? `${o.city}, ${o.emirate}` : null,
+    location: [o.city, o.emirate].filter(Boolean).join(", ") || null,
     expiresAtUtc: o.expires,
   };
   const after = (k: string, val: unknown): unknown => {
@@ -497,7 +495,10 @@ export function describeChanges(d: AdminListingDetailResponse, c: RowChanges, lo
     if (k === "conditionId") return name(lookups.condition, val as string | null);
     if (k === "gradeId") return name(lookups.grade, val as string | null);
     if (k === "quantityUnitId") return name(lookups.unit, val as string | null);
-    if (k === "location") return val ? `${(val as { city: string }).city}, ${(val as { stateOrEmirate: string }).stateOrEmirate}` : null;
+    if (k === "location") {
+      const l = val as { city?: string | null; stateOrEmirate?: string | null } | null;
+      return l ? [l.city, l.stateOrEmirate].filter(Boolean).join(", ") || "(cleared)" : null;
+    }
     if (k === "expiresAtUtc") return typeof val === "string" ? val.slice(0, 10) : val;
     return val;
   };

@@ -3,12 +3,13 @@ import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react";
-import { PageHeader } from "@/components/common/page-header";
+import { DetailList, PageHeader } from "@/components/common/page-header";
+import { IdText } from "@/components/common/copy-button";
 import { SectionCard, Toolbar, RefreshButton } from "@/components/common/section-card";
 import { DataTable } from "@/components/tables/data-table";
 import { Button } from "@/components/ui/button";
-import { ConfirmDialog } from "@/components/ui/dialog";
-import { Label, NativeSelect, Textarea } from "@/components/ui/input";
+import { ConfirmDialog, Dialog, DialogContent } from "@/components/ui/dialog";
+import { Input, Label, NativeSelect, Textarea } from "@/components/ui/input";
 import { Badge, type BadgeTone } from "@/components/ui/misc";
 import { useUrlState } from "@/hooks/use-url-state";
 import { getErrorMessage, isApiError } from "@/lib/api/errors";
@@ -23,11 +24,11 @@ import { emailDeliveriesService, type AuthEmailDelivery } from "@/services/email
  */
 
 export const STATUS: Record<string, { label: string; tone: BadgeTone; hint: string }> = {
-  PENDING: { label: "Waiting to send", tone: "info", hint: "Queued; the sender will pick it up shortly." },
+  PENDING: { label: "Queued", tone: "info", hint: "Queued; the sender will pick it up shortly." },
   SENDING: { label: "Sending", tone: "info", hint: "Being handed to the mail server now." },
-  SMTP_ACCEPTED: { label: "Sent", tone: "success", hint: "Accepted by our mail server. This does not prove it reached the inbox: ask the customer to check Spam/Junk." },
-  RETRY: { label: "Will retry", tone: "warning", hint: "Sending failed; it will be retried automatically." },
-  FAILED_PERMANENT: { label: "Failed", tone: "danger", hint: "All attempts failed." },
+  SMTP_ACCEPTED: { label: "Accepted by mail server", tone: "success", hint: "Accepted by our mail server. This does not prove it reached the inbox: ask the customer to check Spam/Junk." },
+  RETRY: { label: "Retry scheduled", tone: "warning", hint: "Sending failed; it will be retried automatically." },
+  FAILED_PERMANENT: { label: "Failed", tone: "danger", hint: "All attempts failed. The customer should request a new email." },
   AMBIGUOUS_OUTCOME: { label: "Unknown — check", tone: "warning", hint: "The mail server didn't confirm. It may or may not have arrived; it isn't resent automatically to avoid duplicates." },
   EXPIRED_CANCELLED: { label: "Expired", tone: "neutral", hint: "The code in this email has expired; the customer must request a new one." },
 };
@@ -43,7 +44,11 @@ const PURPOSE: Record<string, string> = {
   EmailChange: "Email change",
 };
 
-const RETRYABLE = new Set(["RETRY", "FAILED_PERMANENT"]);
+/**
+ * Manual retry is offered only for RETRY (handoff 23 Dec §4). The server still decides (challenge still active,
+ * payload kept, limits); FAILED_PERMANENT usually has its payload removed, so it isn't offered.
+ */
+const RETRYABLE = new Set(["RETRY"]);
 
 const STATUS_FILTER = [{ value: "", label: "All statuses" }, ...Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))];
 const PURPOSE_FILTER = [
@@ -99,16 +104,92 @@ function RetryDialog({ d, onClose }: { d: AuthEmailDelivery | null; onClose: () 
   );
 }
 
+function DeliveryDetail({ id, canRetry, onClose, onRetry }: { id: string | null; canRetry: boolean; onClose: () => void; onRetry: (d: AuthEmailDelivery) => void }) {
+  const q = useQuery({
+    queryKey: ["admin", "email-deliveries", "detail", id],
+    queryFn: ({ signal }) => emailDeliveriesService.get(id!, signal),
+    enabled: !!id,
+  });
+  const d = q.data;
+  const t = (v: string | null | undefined) => (v ? formatUtcDateTime(v) : "—");
+  return (
+    <Dialog open={!!id} onOpenChange={(o) => !o && onClose()}>
+      {id && (
+        <DialogContent
+          title="Email delivery"
+          description={d ? `${PURPOSE[d.purpose] ?? d.purpose} · ${d.maskedRecipient}` : undefined}
+          size="lg"
+          footer={
+            <>
+              <RefreshButton onClick={() => void q.refetch()} spinning={q.isFetching} />
+              {d && canRetry && RETRYABLE.has(d.status) && (
+                <Button onClick={() => onRetry(d)}>
+                  <ArrowClockwiseIcon /> Send again
+                </Button>
+              )}
+            </>
+          }
+        >
+          {q.isLoading ? (
+            <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : q.error ? (
+            <p role="alert" className="text-sm text-danger-soft-foreground">
+              {getErrorMessage(q.error)}
+            </p>
+          ) : d ? (
+            <div className="space-y-4" data-testid="delivery-detail">
+              <p className="text-sm text-muted-foreground">{STATUS[d.status]?.hint}</p>
+              <DetailList
+                items={[
+                  { label: "Status", value: <StatusCell d={d} /> },
+                  { label: "Email type", value: `${PURPOSE[d.purpose] ?? d.purpose} (${d.templateCode})` },
+                  { label: "To (masked)", value: <span className="font-mono text-xs">{d.maskedRecipient}</span> },
+                  { label: "Attempts", value: `${d.attemptCount} of ${d.maxAttempts}` },
+                  { label: "Requested", value: t(d.createdAtUtc) },
+                  { label: "Last attempt", value: t(d.lastAttemptAtUtc) },
+                  { label: "Next automatic retry", value: t(d.nextEligibleRetryAtUtc) },
+                  { label: "Code in email expires", value: t(d.expiresAtUtc) },
+                  { label: "Error code", value: d.sanitizedErrorCode ? <span className="font-mono text-xs">{d.sanitizedErrorCode}</span> : "—" },
+                  { label: "Reference", value: d.correlationId ? <IdText value={d.correlationId} /> : "—" },
+                  { label: "Delivery ID", value: <IdText value={d.deliveryId} />, full: true },
+                ]}
+              />
+              {d.isSmtpAcceptedOnly && <p className="text-xs text-muted-foreground">Accepted by our mail server only. Arrival in the inbox isn&apos;t confirmed.</p>}
+            </div>
+          ) : null}
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+function TemplateFilter({ value, onApply }: { value: string; onApply: (v: string) => void }) {
+  const [draft, setDraft] = React.useState(value);
+  React.useEffect(() => setDraft(value), [value]);
+  return (
+    <Input
+      aria-label="Template code"
+      placeholder="Template code"
+      className="w-48"
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => draft.trim() !== value && onApply(draft.trim())}
+      onKeyDown={(e) => e.key === "Enter" && onApply(draft.trim())}
+    />
+  );
+}
+
 export default function EmailDeliveriesPage() {
   const { can } = useAccess();
   const canRetry = can(P.IDENTITY_EMAIL_DELIVERIES_RETRY) || can(P.NOTIFICATION_TEMPLATES_APPROVE);
-  const [state, setState] = useUrlState({ status: "", purpose: "", page: "1", size: "20" });
+  const [state, setState] = useUrlState({ status: "", purpose: "", template: "", page: "1", size: "20" });
+  const [openId, setOpenId] = React.useState<string | null>(null);
   const page = Math.max(1, Number(state.page) || 1);
   const pageSize = Number(state.size) || 20;
   const [retrying, setRetrying] = React.useState<AuthEmailDelivery | null>(null);
   const q = useQuery({
-    queryKey: ["admin", "email-deliveries", state.status, state.purpose, page, pageSize],
-    queryFn: ({ signal }) => emailDeliveriesService.list({ status: state.status, purpose: state.purpose, page, pageSize }, signal),
+    queryKey: ["admin", "email-deliveries", state.status, state.purpose, state.template, page, pageSize],
+    queryFn: ({ signal }) => emailDeliveriesService.list({ status: state.status, purpose: state.purpose, templateCode: state.template, page, pageSize }, signal),
   });
   const notDeployed = isApiError(q.error) && q.error.status === 404;
 
@@ -135,7 +216,14 @@ export default function EmailDeliveriesPage() {
         header: "",
         cell: ({ row }) =>
           canRetry && RETRYABLE.has(row.original.status) ? (
-            <Button variant="secondary" size="sm" onClick={() => setRetrying(row.original)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={(e) => {
+                e.stopPropagation();
+                setRetrying(row.original);
+              }}
+            >
               <ArrowClockwiseIcon /> Send again
             </Button>
           ) : null,
@@ -175,6 +263,7 @@ export default function EmailDeliveriesPage() {
                       </option>
                     ))}
                   </NativeSelect>
+                  <TemplateFilter value={state.template} onApply={(v) => setState({ template: v, page: "1" })} />
                 </>
               }
               right={<RefreshButton onClick={() => void q.refetch()} spinning={q.isFetching} />}
@@ -183,6 +272,7 @@ export default function EmailDeliveriesPage() {
               columns={columns}
               data={q.data?.items}
               getRowId={(r) => r.deliveryId}
+              onRowClick={(r) => setOpenId(r.deliveryId)}
               isLoading={q.isLoading}
               isFetching={q.isFetching}
               error={q.error}
@@ -198,11 +288,12 @@ export default function EmailDeliveriesPage() {
               caption="Authentication email deliveries"
             />
             <p className="mt-3 text-xs text-muted-foreground">
-              "Sent" means our mail server accepted the email. Delivery to the inbox depends on the customer's mail provider; ask them to check Spam/Junk for "Stockout Security".
+              Times are in your local time. &ldquo;Accepted by mail server&rdquo; means our mail server took the email. Delivery to the inbox depends on the customer's mail provider; ask them to check Spam/Junk for "Stockout Security".
             </p>
           </>
         )}
       </SectionCard>
+      <DeliveryDetail id={openId} canRetry={canRetry} onClose={() => setOpenId(null)} onRetry={(d) => setRetrying(d)} />
       <RetryDialog d={retrying} onClose={() => setRetrying(null)} />
     </>
   );
