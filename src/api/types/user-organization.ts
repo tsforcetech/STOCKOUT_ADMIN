@@ -870,6 +870,9 @@ export const PERMISSIONS = {
   NOTIFICATION_TEMPLATES_REVOKE: 'notification-templates.revoke',
   NOTIFICATION_TEMPLATES_IMPORT: 'notification-templates.import',
   NOTIFICATION_TEMPLATES_TEST_EMAIL: 'notification-templates.test-email',
+  // identity-access IA022 AdminEmailDeliveriesController (auth email delivery log)
+  IDENTITY_EMAIL_DELIVERIES_VIEW: 'identity.email-deliveries.view',
+  IDENTITY_EMAIL_DELIVERIES_RETRY: 'identity.email-deliveries.retry',
 
   // Search administration (028_Stage6F_SearchAdminPermissions.sql) — no admin-console screen uses it yet
   CATALOG_SEARCH_ADMIN: 'catalog:search:admin',

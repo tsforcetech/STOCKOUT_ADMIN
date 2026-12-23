@@ -1,5 +1,5 @@
 import type { Icon } from "@phosphor-icons/react";
-import { ReceiptIcon,
+import { ReceiptIcon, EnvelopeSimpleIcon,
   WarningOctagonIcon,
   BellIcon,
   CalendarIcon,
@@ -115,6 +115,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Content & Banners", to: "/content", icon: FlagBannerIcon, unavailable: true },
       { label: "Notification templates", to: "/notifications", icon: BellIcon, permission: P.NOTIFICATION_TEMPLATES_VIEW },
+      { label: "Email delivery log", to: "/email-deliveries", icon: EnvelopeSimpleIcon, permission: { anyOf: [P.IDENTITY_EMAIL_DELIVERIES_VIEW, P.NOTIFICATION_TEMPLATES_VIEW, P.PLATFORM_USERS_UPDATE] } },
       { label: "Reports", to: "/reports", icon: FileIcon },
     ],
   },

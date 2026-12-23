@@ -208,3 +208,15 @@ Only `Active` sessions are returned (`Mig/017_Fix_Session_Procedures.sql:1-17`);
 - Required: `Authorization: Bearer <access>` for authenticated endpoints (via gateway). Nothing else.
 - `X-Idempotency-Key`: not enforced; echoed back if sent (`Api/Program.cs:63-64`). `X-Request-Id` / `X-Correlation-Id` echoed (`:59-62`).
 - `X-StepUp-Token`: not read by any code.
+
+## Auth email delivery log (IA022/IA023, backend 187712be, 23 Dec 2026)
+
+Source: `services/identity-access/src/Emcore.IdentityAccess.Api/Controllers/AdminEmailDeliveriesController.cs`.
+
+- `GET /api/v1/identity/admin/email-deliveries?templateCode=&status=&purpose=&page=1&pageSize=20` → `{ items: AuthEmailDeliveryItemDto[], page, pageSize, totalCount }`
+- `GET /api/v1/identity/admin/email-deliveries/{deliveryId}` → `AuthEmailDeliveryItemDto` (404 `DELIVERY_NOT_FOUND`)
+- `POST /api/v1/identity/admin/email-deliveries/{deliveryId}/retry` body `{ reason?: string }` (≤500) → `{ deliveryId, status: "RETRY", message }`.
+  Errors (ProblemDetails title): 404 `DELIVERY_NOT_FOUND`; 409 `CHALLENGE_NO_LONGER_ACTIVE`, `DELIVERY_EXPIRED`, `PAYLOAD_UNAVAILABLE`, `RETRY_LIMIT_REACHED` (3), `DELIVERY_NOT_ELIGIBLE`; 429 `RETRY_RATE_LIMITED` (60 s); 400 `RETRY_REJECTED`.
+- Permissions: view = `identity.email-deliveries.view` | `notification-templates.view` | `platform-users.update`; retry = `identity.email-deliveries.retry` | `notification-templates.approve`.
+- `AuthEmailDeliveryItemDto`: deliveryId, templateCode, purpose, status (`PENDING`, `SENDING`, `SMTP_ACCEPTED`, `RETRY`, `FAILED_PERMANENT`, `AMBIGUOUS_OUTCOME`, `EXPIRED_CANCELLED`), isSmtpAcceptedOnly, attemptCount, maxAttempts, lastAttemptAtUtc?, nextEligibleRetryAtUtc?, sanitizedErrorCode?, correlationId?, maskedRecipient, expiresAtUtc, createdAtUtc, updatedAtUtc.
+- Password reset (same release): `POST /api/v1/auth/password/reset` accepts `{ emailOrMobile, token: "<6 digits>", newPassword }` or `{ token: "<link token>", newPassword }`; unknown account, wrong, expired, used and 5th-wrong-attempt all return 400 "The password reset code or token is invalid or has expired."

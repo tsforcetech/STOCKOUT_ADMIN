@@ -73,3 +73,4 @@ Severity-ordered; details and file:line citations in `docs/contracts/`.
 * Notification templates (29 Nov, EMAIL-08): preview in a sandboxed iframe, server check, approve, revoke, restore as draft, compare versions, history. 30 Nov (handoff v1.0): readiness badges, delivery history, synthetic test email, controlled draft import, click-to-insert placeholders, plain-text preview; approval only where the server requires it.
 * Refresh token persists in `sessionStorage` (backend issues body tokens, no HttpOnly cookie). Moving to an
   HttpOnly refresh cookie on the backend would remove browser token exposure; only `token-store.ts` changes.
+* 23 Dec: Email delivery log screen (identity-access AdminEmailDeliveriesController, IA022/IA023). Statuses shown as the server sends them; "Sent" = SMTP accepted only. Retry gated by permission and server-eligible statuses. Listing location (emirate/city) made optional in the edit dialog per owner decision (a394859).

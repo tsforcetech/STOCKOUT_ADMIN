@@ -35,3 +35,4 @@ Tasks & Workflows · Price Guidance · Buyer Requests · Bids & Deals · Inspect
 Delivery · Payments & Payouts · Green Points · Support & Disputes · Content & Banners · Reports ·
 Integrations · Audit Log. The gateway routes `/api/v1/deals`, `/payments`, `/messages`, `/workflows`,
 `/audit`, `/realtime` exist but their services only expose `/system/version`.
+* Email delivery log (23 Dec, backend STOCKOUT-P0-LOCATION-AUTH-EMAIL-01/02): `/email-deliveries`, list with status and type filters, server pagination, admin retry with optional note. Contract: docs/contracts/identity-access.md § Auth email delivery log.

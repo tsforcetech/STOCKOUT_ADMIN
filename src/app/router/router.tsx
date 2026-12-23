@@ -93,6 +93,7 @@ const appRoutes: RouteObject[] = [
   { path: "calendar", lazy: page(() => import("@/features/organizations/calendar-page")), handle: { crumb: "UAE calendar" } },
   { path: "policies", lazy: page(() => import("@/features/policies/policies-page")), handle: { crumb: "Policies" } },
   { path: "notifications", lazy: page(() => import("@/features/notifications/templates-page")), handle: { crumb: "Notification templates" } },
+  { path: "email-deliveries", lazy: page(() => import("@/features/notifications/email-deliveries-page")), handle: { crumb: "Email delivery log" } },
   { path: "inbox", lazy: page(() => import("@/features/inbox/inbox-page")), handle: { crumb: "Inbox" } },
   { path: "go/:kind/:id", lazy: page(() => import("@/features/inbox/go-page")), handle: { crumb: "Opening" } },
   {
